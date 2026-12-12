@@ -903,7 +903,7 @@ private:
 		int fd = socket(AF_INET, SOCK_STREAM, 0);
 		if(fd < 0)
 		{
-			app().postMessage("Cannot create socket");
+			app().postMessage(4, false, std::format("Cannot create socket (errno {})", errno));
 			return;
 		}
 		int yes = 1;
