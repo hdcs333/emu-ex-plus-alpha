@@ -146,8 +146,8 @@ public:
 	int stateSlot() const { return saveStateSlot; }
 	void setStateSlot(int slot)
 	{
-		if(slot < 0) slot = 9;
-		if(slot > 9) slot = 0;
+		if(slot < 0) slot = 31;
+		if(slot > 31) slot = 0;
 		system().sessionOptionSet();
 		saveStateSlot = slot;
 	}
@@ -408,7 +408,7 @@ public:
 	}> confirmOverwriteState;
 	Property<int8_t, CFGKEY_SAVE_STATE_SLOT,
 	{
-		.isValid = isValidWithMinMax<0, 9>
+		.isValid = isValidWithMinMax<0, 31>
 	}> saveStateSlot;
 	Property<bool, CFGKEY_SYSTEM_ACTIONS_IS_DEFAULT_MENU,
 	{

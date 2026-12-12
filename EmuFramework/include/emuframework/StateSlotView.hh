@@ -35,12 +35,12 @@ public:
 	void onShow() final;
 
 private:
-	static constexpr int stateSlots = 10;
+	static constexpr int stateSlots = 32;
 	TextMenuItem load;
 	TextMenuItem save;
 	TextHeadingMenuItem slotHeading;
 	TextMenuItem stateSlot[stateSlots];
-	std::array<MenuItem*, 13> menuItems;
+	std::array<MenuItem*, 35> menuItems;
 
 	void refreshSlot(int slot);
 	void refreshSlots();
