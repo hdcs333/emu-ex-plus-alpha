@@ -2,6 +2,9 @@ name: NES.emu build (arm64)
 
 on: [push, workflow_dispatch]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -25,6 +28,15 @@ jobs:
       with:
         distribution: temurin
         java-version: '21'
+
+    - name: Cache Gradle
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.gradle/caches
+          ~/.gradle/wrapper
+        key: gradle-${{ hashFiles('imagine/make/gradle/app/build.gradle') }}
+        restore-keys: gradle-
 
     - name: Cache NDK
       id: ndk
@@ -98,6 +110,15 @@ jobs:
           echo "使用仓库里已有的 keys/nes32.jks"
         fi
         printf 'ANDROID_KEY_ALIAS=neskey\nANDROID_KEY_PASSWORD=android\nANDROID_KEY_STORE=%s/keys/nes32.jks\nANDROID_KEY_STORE_PASSWORD=android\n' "$GITHUB_WORKSPACE" >> "$HOME/.gradle/gradle.properties"
+    - name: Commit signing key
+      if: env.GENERATED_NEW_KEY == '1'
+      run: |
+        git config user.name "github-actions[bot]"
+        git config user.email "github-actions[bot]@users.noreply.github.com"
+        git add keys/nes32.jks
+        git commit -m "添加固定的 APK 签名密钥 [skip ci]"
+        git push
+
     - name: Upload signing key
       if: env.GENERATED_NEW_KEY == '1'
       uses: actions/upload-artifact@v4
@@ -108,9 +129,12 @@ jobs:
       working-directory: NES.emu
       run: |
         set -o pipefail
-        make -f android.mk android-apk CONFIG=Release -j$(nproc) android_arch=arm64 2>&1 | tee "$RUNNER_TEMP/nes.log"
-      timeout-minutes: 25
-
+        build_cmd() { make -f android.mk android-apk CONFIG=Release -j$(nproc) android_arch=arm64; }
+        if ! build_cmd 2>&1 | tee "$RUNNER_TEMP/nes.log"; then
+          echo "首次失败，60 秒后重试（Maven 限流 429 常见）"
+          sleep 60
+          build_cmd 2>&1 | tee -a "$RUNNER_TEMP/nes.log"
+        fi
     - name: Collect APK
       run: |
         ls -l NES.emu/build/android/build/outputs/apk/release/ || true
