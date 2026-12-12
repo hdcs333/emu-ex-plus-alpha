@@ -538,8 +538,8 @@ void EmuViewController::refreshChatText()
 	if(chatText.compile())
 	{
 		auto vr = emuView.viewRect();
-		int x = vr.pos(LC2DO).x + 10;
-		int y = vr.pos(UC2DO).y + 10;
+		int x = int(vr.x) + 10;
+		int y = int(vr.y) + 10;
 		WRect rect{{x, y}, {int(chatText.pixelSize().x + chatText.spaceWidth() * 2), int(chatText.fullHeight())}};
 		chatPanelRect = rect;
 		chatBg.write(0, {.bounds = rect.as<int16_t>()});
