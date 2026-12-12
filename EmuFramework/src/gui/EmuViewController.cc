@@ -351,6 +351,7 @@ void EmuViewController::prepareDraw()
 	popup.prepareDraw();
 	chatBtnText.resetString("C");
 	chatBtnText.makeGlyphs();
+	chatBtnText.compile();
 	chatBtnText.face()->precacheAlphaNum(emuView.renderer());
 	if(chatVisible)
 	{
@@ -606,7 +607,7 @@ void EmuViewController::drawChatButton(Gfx::RendererCommands &__restrict__ cmds)
 	using namespace Gfx;
 	cmds.basicEffect().disableTexture(cmds);
 	cmds.set(BlendMode::ALPHA);
-	cmds.setColor({0., 0., 0., .35});
+	cmds.setColor({1., 1., 1., .30});
 	cmds.drawQuad(chatBtnBg, 0);
 	cmds.basicEffect().enableAlphaTexture(cmds);
 	chatBtnText.draw(cmds, chatBtnRect.pos(LC2DO), LC2DO, ColorName::WHITE);
