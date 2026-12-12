@@ -13,17 +13,18 @@
 	You should have received a copy of the GNU General Public License
 	along with NES.emu.  If not, see <http://www.gnu.org/licenses/> */
 
+#include <emuframework/viewUtils.hh>
 #include <fceu/driver.h>
 #include <fceu/fds.h>
 #include <fceu/sound.h>
 #include <fceu/fceu.h>
 #include <fceu/cheat.h>
+// fceu 的 types.h 定义了 PS 宏，会撞 imagine 的 Keycode::PS，这里先取消
+#undef PS
 #include <fceu/utils/crc32.h>
-#include <emuframework/viewUtils.hh>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
-#include <ifaddrs.h>
 #include <unistd.h>
 #include <poll.h>
 #include <fcntl.h>
@@ -725,18 +726,20 @@ public:
 };
 
 // ==================== 局域网联机（M1） ====================
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0
+#endif
+
 namespace
 {
 
 struct LanRoom
 {
 	std::atomic<bool> hosting{};
-	std::atomic<bool> connecting{};
 	std::thread worker;
 	int listenFd{-1};
 	std::mutex mtx;
 	std::string status;
-	std::string peerAddr;
 	uint16_t port{};
 
 	void setStatus(std::string str)
@@ -758,33 +761,37 @@ static LanRoom &lanRoom()
 	return room;
 }
 
+// 用 UDP connect + getsockname 取本机出口 IP（API 21 没有 getifaddrs）
 static std::string localIPv4()
 {
-	ifaddrs *ifap{};
-	if(getifaddrs(&ifap) < 0)
+	int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+	if(fd < 0)
 		return {};
-	std::string best;
-	for(auto *ifa = ifap; ifa; ifa = ifa->ifa_next)
+	sockaddr_in target{};
+	target.sin_family = AF_INET;
+	target.sin_port = htons(53);
+	inet_pton(AF_INET, "8.8.8.8", &target.sin_addr);
+	if(::connect(fd, reinterpret_cast<sockaddr*>(&target), sizeof target) < 0)
 	{
-		if(!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET)
-			continue;
-		char buf[INET_ADDRSTRLEN]{};
-		auto *sin = reinterpret_cast<sockaddr_in*>(ifa->ifa_addr);
-		if(!inet_ntop(AF_INET, &sin->sin_addr, buf, sizeof buf))
-			continue;
-		std::string ip{buf};
-		if(ip.starts_with("127."))
-			continue;
-		if(ip.starts_with("192.168."))
-			return ip;
-		if(best.empty())
-			best = ip;
+		::close(fd);
+		return {};
 	}
-	freeifaddrs(ifap);
-	return best;
+	sockaddr_in local{};
+	socklen_t len = sizeof local;
+	int rc = getsockname(fd, reinterpret_cast<sockaddr*>(&local), &len);
+	::close(fd);
+	if(rc < 0)
+		return {};
+	char buf[INET_ADDRSTRLEN]{};
+	if(!inet_ntop(AF_INET, &local.sin_addr, buf, sizeof buf))
+		return {};
+	std::string ip{buf};
+	if(ip.starts_with("127."))
+		return {};
+	return ip;
 }
 
-// ROM 指纹：CRC32 + 文件大小，用于判断两端是否同一个 ROM
+// ROM 指纹：CRC32 + 文件大小
 static std::pair<uint32_t, uint64_t> romFingerprint(const std::string &path)
 {
 	std::ifstream file{path, std::ios::binary};
@@ -810,7 +817,7 @@ static bool writeAll(int fd, const void *data, size_t size)
 	auto *ptr = reinterpret_cast<const uint8_t*>(data);
 	while(size)
 	{
-		auto n = send(fd, ptr, size, MSG_NOSIGNAL);
+		auto n = ::send(fd, ptr, size, MSG_NOSIGNAL);
 		if(n <= 0)
 			return false;
 		ptr += n;
@@ -825,10 +832,9 @@ static bool readAll(int fd, void *data, size_t size, int timeoutMs)
 	while(size)
 	{
 		pollfd pfd{fd, POLLIN, 0};
-		auto rc = poll(&pfd, 1, timeoutMs);
-		if(rc <= 0)
+		if(::poll(&pfd, 1, timeoutMs) <= 0)
 			return false;
-		auto n = recv(fd, ptr, size, 0);
+		auto n = ::recv(fd, ptr, size, 0);
 		if(n <= 0)
 			return false;
 		ptr += n;
@@ -837,10 +843,10 @@ static bool readAll(int fd, void *data, size_t size, int timeoutMs)
 	return true;
 }
 
-// 握手包：['N','S','E','M', crc32(4), size(8)]
+// 握手包： magic "NSEM" + crc32 + size
 struct HelloPacket
 {
-	uint32_t magic{0x4D45534E}; // "NSEM"
+	uint32_t magic{0x4D45534E};
 	uint32_t crc{};
 	uint64_t size{};
 };
@@ -890,7 +896,7 @@ private:
 		auto &room = lanRoom();
 		if(room.hosting)
 		{
-			app().postMessage(4, false, std::format("LAN room already open on {}", room.port));
+			app().postMessage(std::format("LAN room already open on {}", room.port));
 			return;
 		}
 		uint16_t port = 7777;
@@ -908,8 +914,8 @@ private:
 		addr.sin_port = htons(port);
 		if(bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) < 0 || listen(fd, 1) < 0)
 		{
-			close(fd);
-			app().postMessage(4, false, std::format("Cannot open UDP/TCP port {}", port));
+			::close(fd);
+			app().postMessage(std::format("Cannot open UDP/TCP port {}", port));
 			return;
 		}
 		room.listenFd = fd;
@@ -917,7 +923,7 @@ private:
 		room.hosting = true;
 		room.setStatus("waiting for player 2");
 		auto ip = localIPv4();
-		app().postMessage(4, false, std::format("LAN room open\n{}:{}", ip.empty() ? std::string{"(no wifi)"} : ip, port));
+		app().postMessage(std::format("LAN room open\n{}:{}", ip.empty() ? std::string{"(no wifi)"} : ip, port));
 		if(room.worker.joinable())
 			room.worker.detach();
 		room.worker = std::thread{[appPtr = &app()]()
@@ -938,7 +944,7 @@ private:
 				HelloPacket hello{};
 				if(!readAll(client, &hello, sizeof hello, 5000))
 				{
-					close(client);
+					::close(client);
 					continue;
 				}
 				auto [crc, size] = romFingerprint(std::string{appPtr->system().contentLocation()});
@@ -946,13 +952,13 @@ private:
 				{
 					const char msg[] = "ROM mismatch, cannot join";
 					writeAll(client, msg, sizeof msg);
-					close(client);
+					::close(client);
 					room.setStatus(std::format("rejected {} (ROM mismatch)", ipBuf));
 					continue;
 				}
 				const char msg[] = "ROM OK";
 				writeAll(client, msg, sizeof msg);
-				close(client);
+				::close(client);
 				room.setStatus(std::format("player 2 joined ({}), netplay sync pending", ipBuf));
 			}
 		}};
@@ -988,7 +994,7 @@ private:
 	{
 		auto &room = lanRoom();
 		room.setStatus(std::format("connecting to {}:{}", ip, port));
-		app().postMessage(4, false, std::format("Connecting to {}:{}", ip, port));
+		app().postMessage(std::format("Connecting to {}:{}", ip, port));
 		if(room.worker.joinable())
 			room.worker.detach();
 		room.worker = std::thread{[appPtr = &app(), ip, port]()
@@ -1005,7 +1011,7 @@ private:
 			addr.sin_port = htons(port);
 			if(inet_pton(AF_INET, ip.c_str(), &addr.sin_addr) != 1)
 			{
-				close(fd);
+				::close(fd);
 				room.setStatus("invalid IP address");
 				return;
 			}
@@ -1017,7 +1023,7 @@ private:
 				pollfd pfd{fd, POLLOUT, 0};
 				if(poll(&pfd, 1, 3000) <= 0)
 				{
-					close(fd);
+					::close(fd);
 					room.setStatus("connect timeout");
 					return;
 				}
@@ -1026,14 +1032,14 @@ private:
 				getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len);
 				if(err)
 				{
-					close(fd);
+					::close(fd);
 					room.setStatus(std::format("connect failed ({})", err));
 					return;
 				}
 			}
 			else if(rc < 0)
 			{
-				close(fd);
+				::close(fd);
 				room.setStatus("connect failed");
 				return;
 			}
@@ -1043,18 +1049,18 @@ private:
 			hello.size = size;
 			if(!writeAll(fd, &hello, sizeof hello))
 			{
-				close(fd);
+				::close(fd);
 				room.setStatus("send hello failed");
 				return;
 			}
 			char reply[32]{};
 			if(!readAll(fd, reply, sizeof "ROM OK", 5000))
 			{
-				close(fd);
+				::close(fd);
 				room.setStatus("no reply from host");
 				return;
 			}
-			close(fd);
+			::close(fd);
 			room.setStatus(std::string{reply});
 		}};
 	}
