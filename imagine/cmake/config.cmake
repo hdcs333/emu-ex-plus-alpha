@@ -57,9 +57,9 @@ function(generateConfigHeader target)
 	set(configFilename "${target}-config.h")
 	set(genDir "${CMAKE_BINARY_DIR}/gen")
 	set(configFilePath "${genDir}/${configFilename}")
+	file(MAKE_DIRECTORY ${genDir})
 	message("Config Header: ${configFilePath}")
 	execute_process(
-		COMMAND mkdir -p ${genDir}
 		COMMAND bash ${IMAGINE_PATH}/make/writeConfig.sh "${configFilePath}" "${configEnable}" "${configDisable}" "${configInc}" "${configDefs}"
 		COMMAND_ERROR_IS_FATAL ANY
 	)	
