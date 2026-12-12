@@ -15,6 +15,8 @@
 
 #include <emuframework/EmuViewController.hh>
 #include <emuframework/EmuApp.hh>
+#include <emuframework/AppKeyCode.hh>
+#include <emuframework/VController.hh>
 #include <emuframework/MainMenuView.hh>
 #include "../WindowData.hh"
 import imagine;
@@ -31,7 +33,11 @@ EmuViewController::EmuViewController(ViewAttachParams viewAttach,
 	emuView{viewAttach, &videoLayer, sys},
 	inputView{viewAttach, vCtrl, videoLayer},
 	popup{viewAttach},
-	viewStack{viewAttach, app()}
+	viewStack{viewAttach, app()},
+	chatText{viewAttach.rendererTask, &viewAttach.viewManager.defaultFace},
+	chatBg{viewAttach.rendererTask, {.size = 1}},
+	chatBtnText{viewAttach.rendererTask, &viewAttach.viewManager.defaultFace},
+	chatBtnBg{viewAttach.rendererTask, {.size = 1}}
 {
 	inputView.setController(this);
 	auto &face = viewAttach.viewManager.defaultFace;
@@ -144,6 +150,18 @@ bool EmuViewController::inputEvent(const Input::Event& e)
 {
 	if(showingEmulation)
 	{
+		if(auto *motionEv = e.motionEvent(); motionEv && motionEv->isPointer())
+		{
+			auto pos = motionEv->pos();
+			if(chatBtnRect.overlaps(pos))
+			{
+				if(motionEv->state() == Input::Action::PUSHED)
+					toggleChatOverlay();
+				return true;
+			}
+			if(chatVisible && chatPanelRect.overlaps(pos))
+				return true;
+		}
 		return inputView.inputEvent(e);
 	}
 	return viewStack.inputEvent(e);
@@ -233,6 +251,7 @@ void EmuViewController::placeEmuViews()
 {
 	emuView.place();
 	inputView.place();
+	placeChatButton();
 }
 
 void EmuViewController::placeElements()
@@ -330,6 +349,14 @@ void EmuViewController::popModalViews()
 void EmuViewController::prepareDraw()
 {
 	popup.prepareDraw();
+	chatBtnText.resetString("C");
+	chatBtnText.makeGlyphs();
+	chatBtnText.face()->precacheAlphaNum(emuView.renderer());
+	if(chatVisible)
+	{
+		chatText.makeGlyphs();
+		chatText.face()->precacheAlphaNum(emuView.renderer());
+	}
 	emuView.prepareDraw();
 	viewStack.prepareDraw();
 }
@@ -353,6 +380,8 @@ bool EmuViewController::drawMainWindow(Window &win, WindowDrawParams params, Gfx
 				emuView.draw(cmds);
 			}
 			inputView.draw(cmds);
+			drawChatButton(cmds);
+			drawChatOverlay(cmds);
 			emuView.drawStatsText(cmds);
 			if(winData.hasPopup)
 				popup.draw(cmds);
@@ -468,6 +497,119 @@ bool EmuViewController::isMenuDismissKey(const Input::KeyEvent &e) const
 void EmuViewController::onHide()
 {
 	viewStack.top().onHide();
+}
+
+
+// ===================== 聊天叠层（不暂停游戏） =====================
+
+void EmuViewController::toggleChatOverlay()
+{
+	chatVisible = !chatVisible;
+	if(chatVisible)
+		refreshChatText();
+	emuView.postDraw();
+}
+
+void EmuViewController::pushChatMessage(std::string_view str)
+{
+	chatMsgs[chatMsgNext % chatMsgs.size()] = std::string{str};
+	chatMsgNext++;
+	if(chatVisible)
+	{
+		refreshChatText();
+		emuView.postDraw();
+	}
+}
+
+void EmuViewController::refreshChatText()
+{
+	std::string str;
+	unsigned count = chatMsgNext < chatMsgs.size() ? chatMsgNext : (unsigned)chatMsgs.size();
+	for(unsigned i = 0; i < count; i++)
+	{
+		unsigned idx = (chatMsgNext - count + i) % chatMsgs.size();
+		str += chatMsgs[idx];
+		if(str.empty() || str.back() != '\n')
+			str += '\n';
+	}
+	if(str.empty())
+		str = "(no messages)\n";
+	chatText.resetString(str);
+	if(chatText.compile())
+	{
+		auto vr = emuView.viewRect();
+		int x = vr.pos(LC2DO).x + 10;
+		int y = vr.pos(UC2DO).y + 10;
+		WRect rect{{x, y}, {int(chatText.pixelSize().x + chatText.spaceWidth() * 2), int(chatText.fullHeight())}};
+		chatPanelRect = rect;
+		chatBg.write(0, {.bounds = rect.as<int16_t>()});
+	}
+}
+
+void EmuViewController::drawChatOverlay(Gfx::RendererCommands &__restrict__ cmds) const
+{
+	if(!chatVisible || !chatText.isVisible())
+		return;
+	using namespace Gfx;
+	cmds.basicEffect().disableTexture(cmds);
+	cmds.set(BlendMode::ALPHA);
+	cmds.setColor({0., 0., 0., .6});
+	cmds.drawQuad(chatBg, 0);
+	cmds.basicEffect().enableAlphaTexture(cmds);
+	chatText.draw(cmds, chatPanelRect.pos(LC2DO) + WPt{chatText.spaceWidth(), 0}, LC2DO, ColorName::WHITE);
+}
+
+void EmuViewController::placeChatButton()
+{
+	auto *vCtrl = inputView.activeVController();
+	if(!vCtrl)
+		return;
+	WRect anchor{};
+	bool found = false;
+	for(auto &e : vCtrl->guiElements())
+	{
+		e.visit(overloaded
+		{
+			[&](VControllerUIButtonGroup &grp)
+			{
+				for(auto &btn : grp.buttons)
+				{
+					if(!btn.key.codes[0])
+						continue;
+					if(AppKeyCode(btn.key.codes[0]) != AppKeyCode::openMenu)
+						continue;
+					anchor = btn.realBounds();
+					found = true;
+				}
+			},
+			[](auto &) {}
+		});
+		if(found)
+			break;
+	}
+	if(!found)
+		return;
+	int btnW = (int)anchor.size().x;
+	int btnH = (int)anchor.size().y;
+	if(btnW <= 0 || btnH <= 0)
+		return;
+	WRect r{{}, {btnW, btnH}};
+	r.setPos({anchor.pos(LC2DO).x - btnW - 8, anchor.pos(LC2DO).y}, LC2DO);
+	chatBtnRect = r;
+	chatBtnBg.write(0, {.bounds = r.as<int16_t>()});
+}
+
+void EmuViewController::drawChatButton(Gfx::RendererCommands &__restrict__ cmds) const
+{
+	if(chatBtnRect.size().x <= 0)
+		return;
+	using namespace Gfx;
+	cmds.basicEffect().disableTexture(cmds);
+	cmds.set(BlendMode::ALPHA);
+	cmds.setColor({0., 0., 0., .35});
+	cmds.drawQuad(chatBtnBg, 0);
+	cmds.basicEffect().enableAlphaTexture(cmds);
+	chatBtnText.draw(cmds, chatBtnRect.pos(LC2DO), LC2DO, ColorName::WHITE);
 }
 
 }
