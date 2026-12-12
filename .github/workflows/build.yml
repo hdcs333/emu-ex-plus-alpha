@@ -85,14 +85,25 @@ jobs:
           "$EMUFRAMEWORK_PATH/android.sh" installLinks --presets arm64 --config Release
         } 2>&1 | tee "$RUNNER_TEMP/emufw.log"
 
-    - name: Generate signing key
+    - name: Prepare signing key
       run: |
-        keytool -genkeypair -keystore "$HOME/release.keystore" -alias neskey \
-          -keyalg RSA -keysize 2048 -validity 10000 \
-          -storepass android -keypass android -dname "CN=NesEmu32, O=Self, C=CN"
-        mkdir -p "$HOME/.gradle"
-        printf 'ANDROID_KEY_ALIAS=neskey\nANDROID_KEY_PASSWORD=android\nANDROID_KEY_STORE=%s/release.keystore\nANDROID_KEY_STORE_PASSWORD=android\n' "$HOME" >> "$HOME/.gradle/gradle.properties"
-
+        mkdir -p "$HOME/.gradle" keys
+        if [ ! -f keys/nes32.jks ]; then
+          keytool -genkeypair -keystore keys/nes32.jks -alias neskey \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass android -keypass android -dname "CN=NesEmu32, O=Self, C=CN"
+          echo "GENERATED_NEW_KEY=1" >> "$GITHUB_ENV"
+          echo "生成了新密钥（请下载 signing-key 制品并提交到仓库 keys/nes32.jks）"
+        else
+          echo "使用仓库里已有的 keys/nes32.jks"
+        fi
+        printf 'ANDROID_KEY_ALIAS=neskey\nANDROID_KEY_PASSWORD=android\nANDROID_KEY_STORE=%s/keys/nes32.jks\nANDROID_KEY_STORE_PASSWORD=android\n' "$GITHUB_WORKSPACE" >> "$HOME/.gradle/gradle.properties"
+    - name: Upload signing key
+      if: env.GENERATED_NEW_KEY == '1'
+      uses: actions/upload-artifact@v4
+      with:
+        name: signing-key
+        path: keys/nes32.jks
     - name: Build NES.emu APK (arm64)
       working-directory: NES.emu
       run: |
