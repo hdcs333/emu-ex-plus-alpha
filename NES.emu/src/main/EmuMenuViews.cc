@@ -966,6 +966,16 @@ private:
 		[this](Input::Event e) { promptJoinRoom(e); }
 	};
 
+	TextMenuItem chatOverlayItem
+	{
+		"Chat Overlay (in-game)", attachParams(),
+		[this](Input::Event e)
+		{
+			app().viewController().toggleChatOverlay();
+			app().showEmulation();
+		}
+	};
+
 	TextMenuItem chatItem
 	{
 		"Chat (send message)", attachParams(),
@@ -1214,6 +1224,7 @@ public:
 		item.emplace_back(&hostOnLan);
 		item.emplace_back(&joinRoom);
 		item.emplace_back(&chatItem);
+		item.emplace_back(&chatOverlayItem);
 		item.emplace_back(&close);
 	}
 
@@ -1225,10 +1236,10 @@ public:
 		hostOnLan.compile(hostStatus.empty() ? std::string{"Host on LAN"} : std::format("Host on LAN ({})", hostStatus));
 		auto clientStatus = lanRoom().getClientStatus();
 		joinRoom.compile(clientStatus.empty() ? std::string{"Join Room"} : std::format("Join Room ({})", clientStatus));
-		// 把收到的聊天显示出来（最多一次 3 条，避免刷屏）
+		// 把收到的聊天送进游戏内叠层
 		std::string msg;
-		for(int i = 0; i < 3 && lanRoom().popChat(msg); i++)
-			app().postMessage(5, false, msg);
+		while(lanRoom().popChat(msg))
+			app().viewController().pushChatMessage(msg);
 	}
 };
 class CustomSystemOptionView : public SystemOptionView, public MainAppHelper
