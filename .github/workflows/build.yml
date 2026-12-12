@@ -61,9 +61,13 @@ jobs:
         echo "NDK: $(ls android-ndk | head -3)"
 
     - name: Build bundle deps
-      if: steps.bundlecache.outputs.cache-hit != 'true'
       working-directory: imagine/bundle/all
       run: ./makeAll-android.sh install
+
+    - name: Verify bundle libs
+      run: |
+        ls "$IMAGINE_SDK_PATH"/android-arm64/lib/pkgconfig | head -20 || true
+        pkg-config --list-all 2>/dev/null | grep -E "libarchive|liblzma" || echo "WARN: libarchive/liblzma 没找到"
 
     - name: Build Imagine SDK (arm64)
       run: |
