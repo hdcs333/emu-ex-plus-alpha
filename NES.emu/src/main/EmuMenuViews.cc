@@ -781,6 +781,7 @@ struct LanRoom
 	uint16_t port{};
 	std::mutex mtx;
 	std::string status;
+	std::string clientStatus;
 	std::deque<std::string> chatIn;
 	std::mutex sendMtx;
 
@@ -810,6 +811,17 @@ struct LanRoom
 		out = std::move(chatIn.front());
 		chatIn.pop_front();
 		return true;
+	}
+	void setClientStatus(std::string str)
+	{
+		std::scoped_lock lock{mtx};
+		clientStatus = std::move(str);
+	}
+
+	std::string getClientStatus()
+	{
+		std::scoped_lock lock{mtx};
+		return clientStatus;
 	}
 };
 
@@ -1029,8 +1041,8 @@ private:
 		room.listenFd = fd;
 		room.port = port;
 		room.hosting = true;
-		room.setStatus("waiting for player 2");
 		auto ip = localIPv4();
+		room.setStatus(std::format("open on {}:{}", ip.empty() ? std::string{"0.0.0.0"} : ip, port));
 		app().postMessage(4, false, std::format("LAN room open\n{}:{}", ip.empty() ? std::string{"(no wifi)"} : ip, port));
 		if(room.worker.joinable())
 			room.worker.detach();
@@ -1102,7 +1114,7 @@ private:
 	void connectToLanRoom(std::string ip, uint16_t port)
 	{
 		auto &room = lanRoom();
-		room.setStatus(std::format("connecting to {}:{}", ip, port));
+		room.setClientStatus(std::format("connecting to {}:{}", ip, port));
 		app().postMessage(4, false, std::format("Connecting to {}:{}", ip, port));
 		if(room.worker.joinable())
 			room.worker.detach();
@@ -1112,7 +1124,7 @@ private:
 			int fd = socket(AF_INET, SOCK_STREAM, 0);
 			if(fd < 0)
 			{
-				room.setStatus(std::format("socket() failed (errno {})", errno));
+				room.setClientStatus(std::format("socket() failed (errno {})", errno));
 				return;
 			}
 			sockaddr_in addr{};
@@ -1121,7 +1133,7 @@ private:
 			if(inet_pton(AF_INET, ip.c_str(), &addr.sin_addr) != 1)
 			{
 				::close(fd);
-				room.setStatus("invalid IP address");
+				room.setClientStatus("invalid IP address");
 				return;
 			}
 			auto flags = fcntl(fd, F_GETFL, 0);
@@ -1130,10 +1142,10 @@ private:
 			if(rc < 0 && errno == EINPROGRESS)
 			{
 				pollfd pfd{fd, POLLOUT, 0};
-				if(::poll(&pfd, 1, 3000) <= 0)
+				if(::poll(&pfd, 1, 8000) <= 0)
 				{
 					::close(fd);
-					room.setStatus("connect timeout");
+					room.setClientStatus("connect timeout");
 					return;
 				}
 				int err = 0;
@@ -1142,14 +1154,14 @@ private:
 				if(err)
 				{
 					::close(fd);
-					room.setStatus(std::format("connect failed (errno {})", err));
+					room.setClientStatus(std::format("connect failed (errno {})", err));
 					return;
 				}
 			}
 			else if(rc < 0)
 			{
 				::close(fd);
-				room.setStatus(std::format("connect failed (errno {})", errno));
+				room.setClientStatus(std::format("connect failed (errno {})", errno));
 				return;
 			}
 			auto [crc, size] = romFingerprint(std::string{appPtr->system().contentLocation()});
@@ -1159,24 +1171,24 @@ private:
 			if(!writeAll(fd, &hello, sizeof hello))
 			{
 				::close(fd);
-				room.setStatus("send hello failed");
+				room.setClientStatus("send hello failed");
 				return;
 			}
 			char reply[32]{};
 			if(!readAll(fd, reply, sizeof "ROM OK", 5000))
 			{
 				::close(fd);
-				room.setStatus("no reply from host");
+				room.setClientStatus("no reply from host");
 				return;
 			}
 			if(std::string_view{reply} != "ROM OK")
 			{
 				::close(fd);
-				room.setStatus(std::string{reply});
+				room.setClientStatus(std::string{reply});
 				return;
 			}
 			room.connFd.store(fd);
-			room.setStatus("connected, you are player 2");
+			room.setClientStatus("connected, you are player 2");
 			lanIoLoop(fd, room);
 		}};
 	}
@@ -1209,8 +1221,10 @@ public:
 	{
 		SystemActionsView::onShow();
 		refreshFDSItem();
-		auto status = lanRoom().getStatus();
-		hostOnLan.compile(status.empty() ? std::string{"Host on LAN"} : std::format("Host on LAN ({})", status));
+		auto hostStatus = lanRoom().getStatus();
+		hostOnLan.compile(hostStatus.empty() ? std::string{"Host on LAN"} : std::format("Host on LAN ({})", hostStatus));
+		auto clientStatus = lanRoom().getClientStatus();
+		joinRoom.compile(clientStatus.empty() ? std::string{"Join Room"} : std::format("Join Room ({})", clientStatus));
 		// 把收到的聊天显示出来（最多一次 3 条，避免刷屏）
 		std::string msg;
 		for(int i = 0; i < 3 && lanRoom().popChat(msg); i++)
