@@ -54,12 +54,36 @@ jobs:
       run: |
         ./makeAll-android.sh install
       shell: bash
-    - name: Build environment
+    - name: Diagnostics
       run: |
-        $IMAGINE_PATH/android.sh config
-        $IMAGINE_PATH/android.sh installLinks --config Release
-        $EMUFRAMEWORK_PATH/android.sh config
-        $EMUFRAMEWORK_PATH/android.sh installLinks --config Release
+        echo "=== 环境自检 ===" 
+        echo "cmake: $(cmake --version 2>&1 | head -1)"
+        echo "ANDROID_HOME=${ANDROID_HOME:-<未设置>}"
+        echo "ANDROID_NDK_PATH=${ANDROID_NDK_PATH:-<未设置>}"
+        echo "IMAGINE_PATH=${IMAGINE_PATH:-<未设置>}"
+        java -version 2>&1 | head -2
+        [ -d "$ANDROID_NDK_PATH" ] && ls "$ANDROID_NDK_PATH" | head -5 || echo "NDK 目录不存在"
+        [ -d "$ANDROID_HOME" ] && ls "$ANDROID_HOME" | head -5 || echo "SDK 目录不存在"
+    - name: Build environment
+      shell: bash
+      run: |
+        set -o pipefail
+        {
+        "$IMAGINE_PATH/android.sh" config
+        "$IMAGINE_PATH/android.sh" installLinks --config Release
+        "$EMUFRAMEWORK_PATH/android.sh" config
+        "$EMUFRAMEWORK_PATH/android.sh" installLinks --config Release
+        } 2>&1 | tee "$RUNNER_TEMP/buildenv.log"
+    - name: Summarize failure
+      if: failure()
+      shell: bash
+      run: |
+        {
+          echo '## Build environment 失败，最后 100 行日志'
+          echo '```'
+          tail -100 "$RUNNER_TEMP/buildenv.log" 2>/dev/null || echo '(没有捕获到日志)'
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
     - name: Keep cache small
       run: rm -rf .git
     - name: Save cache
@@ -150,9 +174,23 @@ jobs:
     - name: Build NES.emu
       if: ${{ matrix.image == 'NES.emu' }}
       working-directory: ${{ matrix.image }}
+      shell: bash
       run: |
+        set -o pipefail
+        {
         make -f android.mk android-apk CONFIG=Release V=1 -j`nproc`
         cp build/android/build/outputs/apk/release/NesEmu-release.apk "../EX-Emulators/NesEmu-${COMMIT_PREFIX}.apk"
+        } 2>&1 | tee "$RUNNER_TEMP/nesbuild.log"
+    - name: Summarize NES build failure
+      if: failure() && matrix.image == 'NES.emu'
+      shell: bash
+      run: |
+        {
+          echo '## NES.emu 构建失败，最后 150 行'
+          echo '```'
+          tail -150 "$RUNNER_TEMP/nesbuild.log" 2>/dev/null || echo '(没有捕获到日志)'
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
     - name: Build NGP.emu
       if: ${{ matrix.image == 'NGP.emu' }}
       working-directory: ${{ matrix.image }}
