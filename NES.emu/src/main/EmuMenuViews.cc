@@ -25,6 +25,7 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#include <ifaddrs.h>
 #include <unistd.h>
 #include <poll.h>
 #include <fcntl.h>
@@ -32,6 +33,8 @@
 #include <mutex>
 #include <thread>
 #include <deque>
+#include <vector>
+#include <algorithm>
 #include <fstream>
 import system;
 import emuex;
@@ -726,9 +729,15 @@ public:
 	}
 };
 
-// ==================== 局域网联机 / 聊天（M2） ====================
+// ==================== 局域网联机 / 聊天 ====================
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0
+#endif
+
+// bionic 从 API 24 才导出 getifaddrs，工程 minSdk=21 时头文件里没有声明
+#if defined(__ANDROID__) && defined(__ANDROID_API__) && __ANDROID_API__ < 24
+extern "C" int getifaddrs(struct ifaddrs **__ifap);
+extern "C" void freeifaddrs(struct ifaddrs *__ifa);
 #endif
 
 namespace
@@ -797,6 +806,18 @@ struct LanRoom
 		return status;
 	}
 
+	void setClientStatus(std::string str)
+	{
+		std::scoped_lock lock{mtx};
+		clientStatus = std::move(str);
+	}
+
+	std::string getClientStatus()
+	{
+		std::scoped_lock lock{mtx};
+		return clientStatus;
+	}
+
 	void pushChat(std::string str)
 	{
 		std::scoped_lock lock{mtx};
@@ -812,17 +833,6 @@ struct LanRoom
 		chatIn.pop_front();
 		return true;
 	}
-	void setClientStatus(std::string str)
-	{
-		std::scoped_lock lock{mtx};
-		clientStatus = std::move(str);
-	}
-
-	std::string getClientStatus()
-	{
-		std::scoped_lock lock{mtx};
-		return clientStatus;
-	}
 };
 
 static LanRoom &lanRoom()
@@ -831,34 +841,57 @@ static LanRoom &lanRoom()
 	return room;
 }
 
-// UDP connect + getsockname 取本机出口 IP（API 21 没有 getifaddrs）
-static std::string localIPv4()
+// 枚举本机所有 IPv4，Tailscale(100.x) 优先，其次 192.168/10.x
+static std::vector<std::string> localIPv4List()
 {
-	int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
-	if(fd < 0)
-		return {};
-	sockaddr_in target{};
-	target.sin_family = AF_INET;
-	target.sin_port = htons(53);
-	inet_pton(AF_INET, "8.8.8.8", &target.sin_addr);
-	if(::connect(fd, reinterpret_cast<sockaddr*>(&target), sizeof target) < 0)
+	std::vector<std::string> list;
+	ifaddrs *ifap{};
+	if(getifaddrs(&ifap) < 0)
+		return list;
+	for(auto *ifa = ifap; ifa; ifa = ifa->ifa_next)
 	{
-		::close(fd);
-		return {};
+		if(!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET)
+			continue;
+		char buf[INET_ADDRSTRLEN]{};
+		auto *sin = reinterpret_cast<sockaddr_in*>(ifa->ifa_addr);
+		if(!inet_ntop(AF_INET, &sin->sin_addr, buf, sizeof buf))
+			continue;
+		std::string ip{buf};
+		if(ip.starts_with("127.") || ip == "0.0.0.0")
+			continue;
+		list.push_back(ip);
 	}
-	sockaddr_in local{};
-	socklen_t len = sizeof local;
-	int rc = getsockname(fd, reinterpret_cast<sockaddr*>(&local), &len);
-	::close(fd);
-	if(rc < 0)
-		return {};
-	char buf[INET_ADDRSTRLEN]{};
-	if(!inet_ntop(AF_INET, &local.sin_addr, buf, sizeof buf))
-		return {};
-	std::string ip{buf};
-	if(ip.starts_with("127."))
-		return {};
-	return ip;
+	freeifaddrs(ifap);
+	auto rank = [](const std::string &s) -> int
+	{
+		if(s.starts_with("100."))
+			return 0;
+		if(s.starts_with("192.168.") || s.starts_with("10."))
+			return 1;
+		return 2;
+	};
+	std::sort(list.begin(), list.end(), [&](const std::string &a, const std::string &b)
+	{
+		return rank(a) < rank(b);
+	});
+	list.erase(std::unique(list.begin(), list.end()), list.end());
+	return list;
+}
+
+// "ip:port / ip:port" 形式的房间地址
+static std::string roomAddressStr(uint16_t port)
+{
+	auto ips = localIPv4List();
+	std::string str;
+	for(auto &ip : ips)
+	{
+		if(!str.empty())
+			str += " / ";
+		str += std::format("{}:{}", ip, port);
+	}
+	if(str.empty())
+		str = std::format("0.0.0.0:{}", port);
+	return str;
 }
 
 // ROM 指纹：CRC32 + 文件大小
@@ -882,7 +915,6 @@ static std::pair<uint32_t, uint64_t> romFingerprint(const std::string &path)
 	return {crc, total};
 }
 
-// ---- 报文分帧：类型(1) + 长度(2, 大端) + 负载 ----
 enum : uint8_t { MSG_CHAT = 0x11 };
 
 static bool sendFrame(int fd, uint8_t type, const std::string &payload)
@@ -904,7 +936,6 @@ static bool recvFrame(int fd, uint8_t &type, std::string &payload, int timeoutMs
 	return !len || readAll(fd, payload.data(), len, timeoutMs);
 }
 
-// 连接建立后的 I/O 循环，断开即返回
 static void lanIoLoop(int fd, LanRoom &room)
 {
 	while(room.connFd.load() == fd)
@@ -1051,9 +1082,8 @@ private:
 		room.listenFd = fd;
 		room.port = port;
 		room.hosting = true;
-		auto ip = localIPv4();
-		room.setStatus(std::format("open on {}:{}", ip.empty() ? std::string{"0.0.0.0"} : ip, port));
-		app().postMessage(4, false, std::format("LAN room open\n{}:{}", ip.empty() ? std::string{"(no wifi)"} : ip, port));
+		room.setStatus(std::format("open on {}", roomAddressStr(port)));
+		app().postMessage(4, false, std::format("LAN room open\n{}", roomAddressStr(port)));
 		if(room.worker.joinable())
 			room.worker.detach();
 		room.worker = std::thread{[appPtr = &app()]()
@@ -1232,6 +1262,8 @@ public:
 	{
 		SystemActionsView::onShow();
 		refreshFDSItem();
+		if(lanRoom().hosting)
+			lanRoom().setStatus(std::format("open on {}", roomAddressStr(lanRoom().port)));
 		auto hostStatus = lanRoom().getStatus();
 		hostOnLan.compile(hostStatus.empty() ? std::string{"Host on LAN"} : std::format("Host on LAN ({})", hostStatus));
 		auto clientStatus = lanRoom().getClientStatus();
