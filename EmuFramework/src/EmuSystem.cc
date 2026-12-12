@@ -32,8 +32,11 @@ bool EmuSystem::stateExists(int slot) const
 
 std::string_view EmuSystem::stateSlotName(int slot)
 {
-	assume(slot >= 0 && slot < 10);
-	static constexpr std::string_view str[]{"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"};
+	assume(slot >= 0 && slot < 32);
+	static constexpr std::string_view str[]{"0", "1", "2", "3", "4", "5", "6", "7",
+		"8", "9", "10", "11", "12", "13", "14", "15",
+		"16", "17", "18", "19", "20", "21", "22", "23",
+		"24", "25", "26", "27", "28", "29", "30", "31"};
 	return str[slot];
 }
 
@@ -489,6 +492,7 @@ char EmuSystem::saveSlotChar(int slot) const
 	{
 		case -1: return 'a';
 		case 0 ... 9: return '0' + slot;
+		case 10 ... 31: return 'B' + (slot - 10);
 		default: unreachable();
 	}
 }
@@ -499,6 +503,7 @@ char EmuSystem::saveSlotCharUpper(int slot) const
 	{
 		case -1: return 'A';
 		case 0 ... 9: return '0' + slot;
+		case 10 ... 31: return 'B' + (slot - 10);
 		default: unreachable();
 	}
 }
