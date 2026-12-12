@@ -22,6 +22,12 @@
 #include <imagine/gui/ViewStack.hh>
 #include <imagine/gui/ToastView.hh>
 
+#ifndef IG_USE_MODULE_STD
+#include <array>
+#include <string>
+#include <string_view>
+#endif
+
 namespace IG
 {
 class AppContext;
@@ -106,6 +112,11 @@ public:
 	void moveEmuViewToWindow(Window &win);
 	View &top() const { return viewStack.top(); }
 
+	// ---- 聊天叠层（画在游戏画面之上，不暂停游戏） ----
+	void toggleChatOverlay();
+	void pushChatMessage(std::string_view str);
+	bool isChatOverlayVisible() const { return chatVisible; }
+
 public:
 	EmuView emuView;
 	EmuInputView inputView;
@@ -122,6 +133,21 @@ public:
 
 	void configureWindowForEmulation(Window&, bool running);
 	EmuVideoLayer &videoLayer() const;
+
+private:
+	bool chatVisible{};
+	Gfx::Text chatText;
+	Gfx::IQuads chatBg;
+	WRect chatPanelRect{};
+	std::array<std::string, 8> chatMsgs{};
+	unsigned chatMsgNext{};
+	void refreshChatText();
+	void placeChatButton();
+	void drawChatButton(Gfx::RendererCommands &cmds) const;
+	void drawChatOverlay(Gfx::RendererCommands &cmds) const;
+	Gfx::Text chatBtnText;
+	Gfx::IQuads chatBtnBg;
+	WRect chatBtnRect{};
 };
 
 }
