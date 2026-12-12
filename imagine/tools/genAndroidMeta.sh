@@ -169,6 +169,9 @@ echo '		android:installLocation="auto"' >> $outPath
 
 echo "		android:versionCode=\"$versionCode\" android:versionName=\"$version\">" >> $outPath 
 
+	# 联机需要（DSH 补丁）：网络权限
+	echo '	<uses-permission android:name="android.permission.INTERNET" />' >> $outPath
+
 if [ $writeExtStore ]
 then
 	echo '	<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />' >> $outPath
