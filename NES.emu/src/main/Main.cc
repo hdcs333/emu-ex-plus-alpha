@@ -65,19 +65,13 @@ void NesSystem::reset(EmuApp &app, ResetMode mode)
 		FCEUI_ResetNES();
 }
 
-static char saveSlotCharNES(int slot)
-{
-	switch(slot)
-	{
-		case -1: return 's';
-		case 0 ... 9: return '0' + slot;
-		default: unreachable();
-	}
-}
-
 FS::FileString NesSystem::stateFilename(int slot, std::string_view name) const
 {
-	return format<FS::FileString>("{}.fc{}", name, saveSlotCharNES(slot));
+	if(slot < 0)
+		return format<FS::FileString>("{}.fcs", name);
+	if(slot < 10)
+		return format<FS::FileString>("{}.fc{}", name, char('0' + slot));
+	return format<FS::FileString>("{}.fc{}", name, slot);
 }
 
 void NesSystem::readState(EmuApp &app, std::span<uint8_t> buff)
