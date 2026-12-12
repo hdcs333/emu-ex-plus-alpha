@@ -64,6 +64,7 @@ jobs:
         java -version 2>&1 | head -2
         [ -d "$ANDROID_NDK_PATH" ] && ls "$ANDROID_NDK_PATH" | head -5 || echo "NDK 目录不存在"
         [ -d "$ANDROID_HOME" ] && ls "$ANDROID_HOME" | head -5 || echo "SDK 目录不存在"
+        echo "::warning::DIAG IMAGINE_PATH=${IMAGINE_PATH:-EMPTY} ANDROID_NDK_PATH=${ANDROID_NDK_PATH:-EMPTY} ANDROID_HOME=${ANDROID_HOME:-EMPTY} cmake=$(cmake --version 2>&1 | head -1)"
     - name: Build environment
       shell: bash
       run: |
@@ -84,6 +85,8 @@ jobs:
           tail -100 "$RUNNER_TEMP/buildenv.log" 2>/dev/null || echo '(没有捕获到日志)'
           echo '```'
         } >> "$GITHUB_STEP_SUMMARY"
+        echo "--- 以下为各行错误注解 ---" >> "$GITHUB_STEP_SUMMARY"
+        tail -20 "$RUNNER_TEMP/buildenv.log" 2>/dev/null | while IFS= read -r l; do echo "::error::${l}"; done
     - name: Keep cache small
       run: rm -rf .git
     - name: Save cache
@@ -191,6 +194,8 @@ jobs:
           tail -150 "$RUNNER_TEMP/nesbuild.log" 2>/dev/null || echo '(没有捕获到日志)'
           echo '```'
         } >> "$GITHUB_STEP_SUMMARY"
+        echo "--- 以下为各行错误注解 ---" >> "$GITHUB_STEP_SUMMARY"
+        tail -20 "$RUNNER_TEMP/buildenv.log" 2>/dev/null | while IFS= read -r l; do echo "::error::${l}"; done
     - name: Build NGP.emu
       if: ${{ matrix.image == 'NGP.emu' }}
       working-directory: ${{ matrix.image }}
