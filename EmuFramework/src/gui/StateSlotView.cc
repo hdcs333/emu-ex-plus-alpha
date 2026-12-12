@@ -69,7 +69,12 @@ StateSlotView::StateSlotView(ViewAttachParams attach):
 	{
 		&load, &save, &slotHeading,
 		&stateSlot[0], &stateSlot[1], &stateSlot[2], &stateSlot[3], &stateSlot[4],
-		&stateSlot[5], &stateSlot[6], &stateSlot[7], &stateSlot[8], &stateSlot[9]
+		&stateSlot[5], &stateSlot[6], &stateSlot[7], &stateSlot[8], &stateSlot[9],
+		&stateSlot[10], &stateSlot[11], &stateSlot[12], &stateSlot[13], &stateSlot[14],
+		&stateSlot[15], &stateSlot[16], &stateSlot[17], &stateSlot[18], &stateSlot[19],
+		&stateSlot[20], &stateSlot[21], &stateSlot[22], &stateSlot[23], &stateSlot[24],
+		&stateSlot[25], &stateSlot[26], &stateSlot[27], &stateSlot[28], &stateSlot[29],
+		&stateSlot[30], &stateSlot[31]
 	}
 {
 	assume(system().hasContent());
