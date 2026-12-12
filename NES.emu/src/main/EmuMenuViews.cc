@@ -25,7 +25,6 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
-#include <ifaddrs.h>
 #include <unistd.h>
 #include <poll.h>
 #include <fcntl.h>
@@ -734,12 +733,6 @@ public:
 #define MSG_NOSIGNAL 0
 #endif
 
-// bionic 从 API 24 才导出 getifaddrs，工程 minSdk=21 时头文件里没有声明
-#if defined(__ANDROID__) && defined(__ANDROID_API__) && __ANDROID_API__ < 24
-extern "C" int getifaddrs(struct ifaddrs **__ifap);
-extern "C" void freeifaddrs(struct ifaddrs *__ifa);
-#endif
-
 namespace
 {
 
@@ -841,27 +834,54 @@ static LanRoom &lanRoom()
 	return room;
 }
 
-// 枚举本机所有 IPv4，Tailscale(100.x) 优先，其次 192.168/10.x
+// 对某个目的地建 UDP socket（不会真发包），用 getsockname 取该路由出口网卡的本地 IP。
+// 比起 getifaddrs 的好处：不依赖 API 24+ 的符号（我们按 API 21 链接）。
+static std::string outboundIpFor(const char *dest)
+{
+	int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+	if(fd < 0)
+		return {};
+	sockaddr_in target{};
+	target.sin_family = AF_INET;
+	target.sin_port = htons(53);
+	if(inet_pton(AF_INET, dest, &target.sin_addr) != 1)
+	{
+		::close(fd);
+		return {};
+	}
+	if(::connect(fd, reinterpret_cast<sockaddr*>(&target), sizeof target) < 0)
+	{
+		::close(fd);
+		return {};
+	}
+	sockaddr_in local{};
+	socklen_t len = sizeof local;
+	int rc = getsockname(fd, reinterpret_cast<sockaddr*>(&local), &len);
+	::close(fd);
+	if(rc < 0)
+		return {};
+	char buf[INET_ADDRSTRLEN]{};
+	if(!inet_ntop(AF_INET, &local.sin_addr, buf, sizeof buf))
+		return {};
+	std::string ip{buf};
+	if(ip.starts_with("127.") || ip == "0.0.0.0")
+		return {};
+	return ip;
+}
+
+// 本机 IPv4：先 Tailscale(100.x)，再 Wi-Fi/局域网
 static std::vector<std::string> localIPv4List()
 {
 	std::vector<std::string> list;
-	ifaddrs *ifap{};
-	if(getifaddrs(&ifap) < 0)
-		return list;
-	for(auto *ifa = ifap; ifa; ifa = ifa->ifa_next)
+	// 100.100.100.100 是 Tailscale MagicDNS，只有开了 Tailscale 才可路由
+	for(const char *dest : {"100.100.100.100", "8.8.8.8", "192.168.1.1"})
 	{
-		if(!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET)
-			continue;
-		char buf[INET_ADDRSTRLEN]{};
-		auto *sin = reinterpret_cast<sockaddr_in*>(ifa->ifa_addr);
-		if(!inet_ntop(AF_INET, &sin->sin_addr, buf, sizeof buf))
-			continue;
-		std::string ip{buf};
-		if(ip.starts_with("127.") || ip == "0.0.0.0")
-			continue;
-		list.push_back(ip);
+		auto ip = outboundIpFor(dest);
+		if(!ip.empty())
+			list.push_back(ip);
 	}
-	freeifaddrs(ifap);
+	std::sort(list.begin(), list.end());
+	list.erase(std::unique(list.begin(), list.end()), list.end());
 	auto rank = [](const std::string &s) -> int
 	{
 		if(s.starts_with("100."))
@@ -874,7 +894,6 @@ static std::vector<std::string> localIPv4List()
 	{
 		return rank(a) < rank(b);
 	});
-	list.erase(std::unique(list.begin(), list.end()), list.end());
 	return list;
 }
 
