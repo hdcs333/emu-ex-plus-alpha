@@ -18,6 +18,19 @@
 #include <fceu/sound.h>
 #include <fceu/fceu.h>
 #include <fceu/cheat.h>
+#include <fceu/utils/crc32.h>
+#include <emuframework/viewUtils.hh>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <unistd.h>
+#include <poll.h>
+#include <fcntl.h>
+#include <atomic>
+#include <mutex>
+#include <thread>
+#include <fstream>
 import system;
 import emuex;
 import imagine;
@@ -711,6 +724,129 @@ public:
 	}
 };
 
+// ==================== 局域网联机（M1） ====================
+namespace
+{
+
+struct LanRoom
+{
+	std::atomic<bool> hosting{};
+	std::atomic<bool> connecting{};
+	std::thread worker;
+	int listenFd{-1};
+	std::mutex mtx;
+	std::string status;
+	std::string peerAddr;
+	uint16_t port{};
+
+	void setStatus(std::string str)
+	{
+		std::scoped_lock lock{mtx};
+		status = std::move(str);
+	}
+
+	std::string getStatus()
+	{
+		std::scoped_lock lock{mtx};
+		return status;
+	}
+};
+
+static LanRoom &lanRoom()
+{
+	static LanRoom room;
+	return room;
+}
+
+static std::string localIPv4()
+{
+	ifaddrs *ifap{};
+	if(getifaddrs(&ifap) < 0)
+		return {};
+	std::string best;
+	for(auto *ifa = ifap; ifa; ifa = ifa->ifa_next)
+	{
+		if(!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET)
+			continue;
+		char buf[INET_ADDRSTRLEN]{};
+		auto *sin = reinterpret_cast<sockaddr_in*>(ifa->ifa_addr);
+		if(!inet_ntop(AF_INET, &sin->sin_addr, buf, sizeof buf))
+			continue;
+		std::string ip{buf};
+		if(ip.starts_with("127."))
+			continue;
+		if(ip.starts_with("192.168."))
+			return ip;
+		if(best.empty())
+			best = ip;
+	}
+	freeifaddrs(ifap);
+	return best;
+}
+
+// ROM 指纹：CRC32 + 文件大小，用于判断两端是否同一个 ROM
+static std::pair<uint32_t, uint64_t> romFingerprint(const std::string &path)
+{
+	std::ifstream file{path, std::ios::binary};
+	if(!file)
+		return {0, 0};
+	std::array<uint8_t, 32 * 1024> chunk{};
+	uint32_t crc = 0;
+	uint64_t total = 0;
+	while(file)
+	{
+		file.read(reinterpret_cast<char*>(chunk.data()), chunk.size());
+		auto bytes = std::streamsize{file.gcount()};
+		if(bytes <= 0)
+			break;
+		crc = CalcCRC32(crc, chunk.data(), (uint32_t)bytes);
+		total += (uint64_t)bytes;
+	}
+	return {crc, total};
+}
+
+static bool writeAll(int fd, const void *data, size_t size)
+{
+	auto *ptr = reinterpret_cast<const uint8_t*>(data);
+	while(size)
+	{
+		auto n = send(fd, ptr, size, MSG_NOSIGNAL);
+		if(n <= 0)
+			return false;
+		ptr += n;
+		size -= (size_t)n;
+	}
+	return true;
+}
+
+static bool readAll(int fd, void *data, size_t size, int timeoutMs)
+{
+	auto *ptr = reinterpret_cast<uint8_t*>(data);
+	while(size)
+	{
+		pollfd pfd{fd, POLLIN, 0};
+		auto rc = poll(&pfd, 1, timeoutMs);
+		if(rc <= 0)
+			return false;
+		auto n = recv(fd, ptr, size, 0);
+		if(n <= 0)
+			return false;
+		ptr += n;
+		size -= (size_t)n;
+	}
+	return true;
+}
+
+// 握手包：['N','S','E','M', crc32(4), size(8)]
+struct HelloPacket
+{
+	uint32_t magic{0x4D45534E}; // "NSEM"
+	uint32_t crc{};
+	uint64_t size{};
+};
+
+} // namespace
+// =======================================================
 class CustomSystemActionsView : public SystemActionsView
 {
 private:
@@ -736,22 +872,224 @@ private:
 		[this](Input::Event e) { pushAndShow(makeView<ConsoleOptionView>(), e); }
 	};
 
+	TextMenuItem hostOnLan
+	{
+		"Host on LAN", attachParams(),
+		[this](Input::Event e) { startLanHost(); }
+	};
+
+	TextMenuItem joinRoom
+	{
+		"Join Room", attachParams(),
+		[this](Input::Event e) { promptJoinRoom(e); }
+	};
+
+	// ---------- 房主：对局域网开放 ----------
+	void startLanHost()
+	{
+		auto &room = lanRoom();
+		if(room.hosting)
+		{
+			app().postMessage(4, false, std::format("LAN room already open on {}", room.port));
+			return;
+		}
+		uint16_t port = 7777;
+		int fd = socket(AF_INET, SOCK_STREAM, 0);
+		if(fd < 0)
+		{
+			app().postMessage("Cannot create socket");
+			return;
+		}
+		int yes = 1;
+		setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);
+		sockaddr_in addr{};
+		addr.sin_family = AF_INET;
+		addr.sin_addr.s_addr = htonl(INADDR_ANY);
+		addr.sin_port = htons(port);
+		if(bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) < 0 || listen(fd, 1) < 0)
+		{
+			close(fd);
+			app().postMessage(4, false, std::format("Cannot open UDP/TCP port {}", port));
+			return;
+		}
+		room.listenFd = fd;
+		room.port = port;
+		room.hosting = true;
+		room.setStatus("waiting for player 2");
+		auto ip = localIPv4();
+		app().postMessage(4, false, std::format("LAN room open\n{}:{}", ip.empty() ? std::string{"(no wifi)"} : ip, port));
+		if(room.worker.joinable())
+			room.worker.detach();
+		room.worker = std::thread{[appPtr = &app()]()
+		{
+			auto &room = lanRoom();
+			while(room.hosting)
+			{
+				pollfd pfd{room.listenFd, POLLIN, 0};
+				if(poll(&pfd, 1, 250) <= 0)
+					continue;
+				sockaddr_in peer{};
+				socklen_t peerLen = sizeof peer;
+				int client = accept(room.listenFd, reinterpret_cast<sockaddr*>(&peer), &peerLen);
+				if(client < 0)
+					continue;
+				char ipBuf[INET_ADDRSTRLEN]{};
+				inet_ntop(AF_INET, &peer.sin_addr, ipBuf, sizeof ipBuf);
+				HelloPacket hello{};
+				if(!readAll(client, &hello, sizeof hello, 5000))
+				{
+					close(client);
+					continue;
+				}
+				auto [crc, size] = romFingerprint(std::string{appPtr->system().contentLocation()});
+				if(hello.magic != HelloPacket{}.magic || hello.crc != crc || hello.size != size)
+				{
+					const char msg[] = "ROM mismatch, cannot join";
+					writeAll(client, msg, sizeof msg);
+					close(client);
+					room.setStatus(std::format("rejected {} (ROM mismatch)", ipBuf));
+					continue;
+				}
+				const char msg[] = "ROM OK";
+				writeAll(client, msg, sizeof msg);
+				close(client);
+				room.setStatus(std::format("player 2 joined ({}), netplay sync pending", ipBuf));
+			}
+		}};
+	}
+
+	// ---------- 加入房间 ----------
+	void promptJoinRoom(Input::Event e)
+	{
+		pushAndShowNewCollectValueInputView<const char*>(attachParams(), e, "Server IP:Port", "192.168.1.2:7777",
+			[this](CollectTextInputView &, auto text)
+			{
+				std::string_view str{text};
+				auto colon = str.rfind(':');
+				if(colon == std::string_view::npos)
+				{
+					app().postMessage("Type as IP:PORT, e.g. 192.168.1.2:7777");
+					return false;
+				}
+				auto ipStr = std::string{str.substr(0, colon)};
+				auto portStr = std::string{str.substr(colon + 1)};
+				int port = std::atoi(portStr.c_str());
+				if(port <= 0 || port > 65535)
+				{
+					app().postMessage("Invalid port");
+					return false;
+				}
+				connectToLanRoom(ipStr, (uint16_t)port);
+				return true;
+			});
+	}
+
+	void connectToLanRoom(std::string ip, uint16_t port)
+	{
+		auto &room = lanRoom();
+		room.setStatus(std::format("connecting to {}:{}", ip, port));
+		app().postMessage(4, false, std::format("Connecting to {}:{}", ip, port));
+		if(room.worker.joinable())
+			room.worker.detach();
+		room.worker = std::thread{[appPtr = &app(), ip, port]()
+		{
+			auto &room = lanRoom();
+			int fd = socket(AF_INET, SOCK_STREAM, 0);
+			if(fd < 0)
+			{
+				room.setStatus("socket() failed");
+				return;
+			}
+			sockaddr_in addr{};
+			addr.sin_family = AF_INET;
+			addr.sin_port = htons(port);
+			if(inet_pton(AF_INET, ip.c_str(), &addr.sin_addr) != 1)
+			{
+				close(fd);
+				room.setStatus("invalid IP address");
+				return;
+			}
+			auto flags = fcntl(fd, F_GETFL, 0);
+			fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+			int rc = connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr);
+			if(rc < 0 && errno == EINPROGRESS)
+			{
+				pollfd pfd{fd, POLLOUT, 0};
+				if(poll(&pfd, 1, 3000) <= 0)
+				{
+					close(fd);
+					room.setStatus("connect timeout");
+					return;
+				}
+				int err = 0;
+				socklen_t len = sizeof err;
+				getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len);
+				if(err)
+				{
+					close(fd);
+					room.setStatus(std::format("connect failed ({})", err));
+					return;
+				}
+			}
+			else if(rc < 0)
+			{
+				close(fd);
+				room.setStatus("connect failed");
+				return;
+			}
+			auto [crc, size] = romFingerprint(std::string{appPtr->system().contentLocation()});
+			HelloPacket hello{};
+			hello.crc = crc;
+			hello.size = size;
+			if(!writeAll(fd, &hello, sizeof hello))
+			{
+				close(fd);
+				room.setStatus("send hello failed");
+				return;
+			}
+			char reply[32]{};
+			if(!readAll(fd, reply, sizeof "ROM OK", 5000))
+			{
+				close(fd);
+				room.setStatus("no reply from host");
+				return;
+			}
+			close(fd);
+			room.setStatus(std::string{reply});
+		}};
+	}
+
 public:
 	CustomSystemActionsView(ViewAttachParams attach): SystemActionsView{attach, true}
 	{
 		if(isFDS)
 			item.emplace_back(&fdsControl);
 		item.emplace_back(&options);
-		loadStandardItems();
+		if(AppMeta::hasCheats)
+			item.emplace_back(&cheats);
+		item.emplace_back(&reset);
+		item.emplace_back(&autosaveSlot);
+		item.emplace_back(&revertAutosave);
+		item.emplace_back(&autosaveNow);
+		item.emplace_back(&stateSlot);
+		item.emplace_back(&inputOverrides);
+		if constexpr(Config::envIsAndroid)
+			item.emplace_back(&addLauncherIcon);
+		item.emplace_back(&screenshot);
+		item.emplace_back(&resetSessionOptions);
+		item.emplace_back(&hostOnLan);
+		item.emplace_back(&joinRoom);
+		item.emplace_back(&close);
 	}
 
-	void onShow()
+	void onShow() override
 	{
 		SystemActionsView::onShow();
 		refreshFDSItem();
+		auto status = lanRoom().getStatus();
+		hostOnLan.compile(status.empty() ? std::string{"Host on LAN"} : std::format("Host on LAN ({})", status));
 	}
 };
-
 class CustomSystemOptionView : public SystemOptionView, public MainAppHelper
 {
 	using MainAppHelper::system;
