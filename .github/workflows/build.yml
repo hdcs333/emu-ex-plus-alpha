@@ -1,281 +1,127 @@
-name: EX Emulators
+name: NES.emu build (arm64)
 
-on: [push, pull_request]
+on: [push, workflow_dispatch]
 
 jobs:
   build:
-    name: Build base
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
-    - name: Checkout emu-ex-plus-alpha repo
+    - name: Checkout
       uses: actions/checkout@v4
       with:
-        fetch-depth: 0
-    - name: Decode debug keystore
-      env:
-        DEBUG_KEYSTORE: ${{ secrets.DEBUG_KEYSTORE }}
-      run: |
-        if [ -z "$DEBUG_KEYSTORE" ]
-        then
-          echo 'No debug keystore value'
-        else
-          echo "$DEBUG_KEYSTORE" | base64 --decode > .debug.keystore
-          mkdir -p ~/.android
-          mv .debug.keystore ~/.android/debug.keystore
-        fi
-    - name: Install build dependencies
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y --no-install-recommends autoconf automake autopoint bash gcc-arm-linux-gnueabi file gawk gettext git libtool libtool-bin make nasm pkg-config unzip wget
-    - name: Install Latest CMake
-      uses: lukka/get-cmake@latest
-    - name: Set up JDK 21
-      uses: actions/setup-java@v4
-      with:
-        distribution: 'temurin'
-        java-version: '21'
-    - name: Set up environment
-      run: |
-        mkdir imagine-sdk
-        NDK_VERSION='r30-beta1'
-        wget "https://dl.google.com/android/repository/android-ndk-${NDK_VERSION}-linux.zip"
-        unzip android-ndk-${NDK_VERSION}-linux.zip
-        rm android-ndk-${NDK_VERSION}-linux.zip
-        mv android-ndk-${NDK_VERSION} android-ndk
-        GITHUB_ENV_FILE=env.github
-        echo "ANDROID_NDK_PATH=${{ github.workspace }}/android-ndk" >> "$GITHUB_ENV_FILE"
-        echo "EMUFRAMEWORK_PATH=${{ github.workspace }}/EmuFramework" >> "$GITHUB_ENV_FILE"
-        echo "IMAGINE_PATH=${{ github.workspace }}/imagine" >> "$GITHUB_ENV_FILE"
-        echo "IMAGINE_SDK_PATH=${{ github.workspace }}/imagine-sdk" >> "$GITHUB_ENV_FILE"
-        echo "COMMIT_PREFIX=$(echo ${{ github.sha }} | cut -c1-8)" >> "$GITHUB_ENV_FILE"
-        cat "$GITHUB_ENV_FILE" >> $GITHUB_ENV
-    - name: Run script
-      working-directory: imagine/bundle/all
-      run: |
-        ./makeAll-android.sh install
-      shell: bash
-    - name: Diagnostics
-      run: |
-        echo "=== 环境自检 ===" 
-        echo "cmake: $(cmake --version 2>&1 | head -1)"
-        echo "ANDROID_HOME=${ANDROID_HOME:-<未设置>}"
-        echo "ANDROID_NDK_PATH=${ANDROID_NDK_PATH:-<未设置>}"
-        echo "IMAGINE_PATH=${IMAGINE_PATH:-<未设置>}"
-        java -version 2>&1 | head -2
-        [ -d "$ANDROID_NDK_PATH" ] && ls "$ANDROID_NDK_PATH" | head -5 || echo "NDK 目录不存在"
-        [ -d "$ANDROID_HOME" ] && ls "$ANDROID_HOME" | head -5 || echo "SDK 目录不存在"
-        echo "::warning::DIAG IMAGINE_PATH=${IMAGINE_PATH:-EMPTY} ANDROID_NDK_PATH=${ANDROID_NDK_PATH:-EMPTY} ANDROID_HOME=${ANDROID_HOME:-EMPTY} cmake=$(cmake --version 2>&1 | head -1)"
-    - name: Build environment
-      shell: bash
-      run: |
-        set -o pipefail
-        {
-        "$IMAGINE_PATH/android.sh" config
-        "$IMAGINE_PATH/android.sh" installLinks --config Release
-        "$EMUFRAMEWORK_PATH/android.sh" config
-        "$EMUFRAMEWORK_PATH/android.sh" installLinks --config Release
-        } 2>&1 | tee "$RUNNER_TEMP/buildenv.log"
-    - name: Summarize failure
-      if: failure()
-      shell: bash
-      run: |
-        {
-          echo '## Build environment 失败，最后 100 行日志'
-          echo '```'
-          tail -100 "$RUNNER_TEMP/buildenv.log" 2>/dev/null || echo '(没有捕获到日志)'
-          echo '```'
-        } >> "$GITHUB_STEP_SUMMARY"
-        echo "--- 以下为各行错误注解 ---" >> "$GITHUB_STEP_SUMMARY"
-        tail -20 "$RUNNER_TEMP/buildenv.log" 2>/dev/null | while IFS= read -r l; do echo "::error::${l}"; done
-    - name: Keep cache small
-      run: rm -rf .git
-    - name: Save cache
-      uses: actions/cache/save@v4
-      with:
-        path: ./
-        key: ${{ github.sha }}-base
+        fetch-depth: 1
 
-  build_images:
-    name: Build images
-    needs: [build]
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        image: ["NES.emu"]
-    steps:
-    - name: Install build dependencies
+    - name: Install dependencies
       run: |
         sudo apt-get update
         sudo apt-get install -y --no-install-recommends autoconf automake autopoint bash gcc-arm-linux-gnueabi file gawk gettext git libtool libtool-bin make nasm pkg-config unzip wget
-    - name: Install Latest CMake
+
+    - name: Install CMake
       uses: lukka/get-cmake@latest
+
     - name: Set up JDK 21
       uses: actions/setup-java@v4
       with:
-        distribution: 'temurin'
+        distribution: temurin
         java-version: '21'
-    - name: Restore cache
-      uses: actions/cache/restore@v4
+
+    - name: Cache NDK
+      id: ndk
+      uses: actions/cache@v4
       with:
-        path: ./
-        key: ${{ github.sha }}-base
-        fail-on-cache-miss: true
-    - name: Set up environment
+        path: android-ndk
+        key: android-ndk-r30-beta1
+
+    - name: Download NDK
+      if: steps.ndk.outputs.cache-hit != 'true'
       run: |
-        GITHUB_ENV_FILE=env.github
-        cat "$GITHUB_ENV_FILE" >> $GITHUB_ENV
-    - name: Create EX-Emulators directory
-      run: mkdir EX-Emulators
-    - name: Build 2600.emu
-      if: ${{ matrix.image == '2600.emu' }}
-      working-directory: ${{ matrix.image }}
+        wget -q https://dl.google.com/android/repository/android-ndk-r30-beta1-linux.zip
+        unzip -q android-ndk-r30-beta1-linux.zip
+        rm -f android-ndk-r30-beta1-linux.zip
+        mv android-ndk-r30-beta1 android-ndk
+
+    - name: Cache bundle deps
+      id: bundlecache
+      uses: actions/cache@v4
+      with:
+        path: /tmp/imagine-bundle
+        key: imagine-bundle-arm64-v1
+
+    - name: Set env
       run: |
-        make -f android.mk android-apk CONFIG=Release V=1 -j`nproc`
-        cp build/android/build/outputs/apk/release/2600Emu-release.apk "../EX-Emulators/2600Emu-${COMMIT_PREFIX}.apk"
-    - name: Build C64.emu
-      if: ${{ matrix.image == 'C64.emu' }}
-      working-directory: ${{ matrix.image }}
-      run: |
-        make -f android.mk android-apk CONFIG=Release V=1 -j`nproc`
-        cp build/android/build/outputs/apk/release/C64Emu-release.apk "../EX-Emulators/C64Emu-${COMMIT_PREFIX}.apk"
-    - name: Build GBA.emu
-      if: ${{ matrix.image == 'GBA.emu' }}
-      working-directory: ${{ matrix.image }}
-      run: |
-        make -f android.mk android-apk CONFIG=Release V=1 -j`nproc`
-        cp build/android/build/outputs/apk/release/GbaEmu-release.apk "../EX-Emulators/GbaEmu-${COMMIT_PREFIX}.apk"
-    - name: Build GBC.emu
-      if: ${{ matrix.image == 'GBC.emu' }}
-      working-directory: ${{ matrix.image }}
-      run: |
-        make -f android.mk android-apk CONFIG=Release V=1 -j`nproc`
-        cp build/android/build/outputs/apk/release/GbcEmu-release.apk "../EX-Emulators/GbcEmu-${COMMIT_PREFIX}.apk"
-    - name: Build Lynx.emu
-      if: ${{ matrix.image == 'Lynx.emu' }}
-      working-directory: ${{ matrix.image }}
-      run: |
-        make -f android.mk android-apk CONFIG=Release V=1 -j`nproc`
-        cp build/android/build/outputs/apk/release/LynxEmu-release.apk "../EX-Emulators/LynxEmu-${COMMIT_PREFIX}.apk"
-    - name: Build MD.emu
-      if: ${{ matrix.image == 'MD.emu' }}
-      working-directory: ${{ matrix.image }}
-      run: |
-        make -f android.mk android-apk CONFIG=Release V=1 -j`nproc`
-        cp build/android/build/outputs/apk/release/MdEmu-release.apk "../EX-Emulators/MdEmu-${COMMIT_PREFIX}.apk"
-    - name: Build MSX.emu
-      if: ${{ matrix.image == 'MSX.emu' }}
-      working-directory: ${{ matrix.image }}
-      run: |
-        make -f android.mk android-apk CONFIG=Release V=1 -j`nproc`
-        cp build/android/build/outputs/apk/release/MsxEmu-release.apk "../EX-Emulators/MsxEmu-${COMMIT_PREFIX}.apk"
-    - name: Build NEO.emu
-      if: ${{ matrix.image == 'NEO.emu' }}
-      working-directory: ${{ matrix.image }}
-      run: |
-        make -f android.mk android-apk CONFIG=Release V=1 -j`nproc`
-        cp build/android/build/outputs/apk/release/NeoEmu-release.apk "../EX-Emulators/NeoEmu-${COMMIT_PREFIX}.apk"
-    - name: Build NES.emu
-      if: ${{ matrix.image == 'NES.emu' }}
-      working-directory: ${{ matrix.image }}
-      shell: bash
+        mkdir -p imagine-sdk
+        {
+          echo "ANDROID_NDK_PATH=${{ github.workspace }}/android-ndk"
+          echo "EMUFRAMEWORK_PATH=${{ github.workspace }}/EmuFramework"
+          echo "IMAGINE_PATH=${{ github.workspace }}/imagine"
+          echo "IMAGINE_SDK_PATH=${{ github.workspace }}/imagine-sdk"
+          echo "COMMIT_PREFIX=$(echo ${{ github.sha }} | cut -c1-8)"
+        } >> "$GITHUB_ENV"
+        echo "NDK: $(ls android-ndk | head -3)"
+
+    - name: Build bundle deps
+      if: steps.bundlecache.outputs.cache-hit != 'true'
+      working-directory: imagine/bundle/all
+      run: ./makeAll-android.sh install
+
+    - name: Build Imagine SDK (arm64)
       run: |
         set -o pipefail
         {
-        make -f android.mk android-apk CONFIG=Release V=1 -j`nproc`
-        cp build/android/build/outputs/apk/release/NesEmu-release.apk "../EX-Emulators/NesEmu-${COMMIT_PREFIX}.apk"
-        } 2>&1 | tee "$RUNNER_TEMP/nesbuild.log"
-    - name: Summarize NES build failure
-      if: failure() && matrix.image == 'NES.emu'
-      shell: bash
+          "$IMAGINE_PATH/android.sh" config --presets arm64
+          "$IMAGINE_PATH/android.sh" installLinks --presets arm64 --config Release
+        } 2>&1 | tee "$RUNNER_TEMP/imagine.log"
+
+    - name: Build EmuFramework (arm64)
       run: |
+        set -o pipefail
         {
-          echo '## NES.emu 构建失败，最后 150 行'
-          echo '```'
-          tail -150 "$RUNNER_TEMP/nesbuild.log" 2>/dev/null || echo '(没有捕获到日志)'
-          echo '```'
-        } >> "$GITHUB_STEP_SUMMARY"
-        echo "--- 以下为各行错误注解 ---" >> "$GITHUB_STEP_SUMMARY"
-        tail -20 "$RUNNER_TEMP/buildenv.log" 2>/dev/null | while IFS= read -r l; do echo "::error::${l}"; done
-    - name: Build NGP.emu
-      if: ${{ matrix.image == 'NGP.emu' }}
-      working-directory: ${{ matrix.image }}
+          "$EMUFRAMEWORK_PATH/android.sh" config --presets arm64
+          "$EMUFRAMEWORK_PATH/android.sh" installLinks --presets arm64 --config Release
+        } 2>&1 | tee "$RUNNER_TEMP/emufw.log"
+
+    - name: Generate signing key
       run: |
-        make -f android.mk android-apk CONFIG=Release V=1 -j`nproc`
-        cp build/android/build/outputs/apk/release/NgpEmu-release.apk "../EX-Emulators/NgpEmu-${COMMIT_PREFIX}.apk"
-    - name: Build PCE.emu
-      if: ${{ matrix.image == 'PCE.emu' }}
-      working-directory: ${{ matrix.image }}
+        keytool -genkeypair -keystore "$HOME/release.keystore" -alias neskey \
+          -keyalg RSA -keysize 2048 -validity 10000 \
+          -storepass android -keypass android -dname "CN=NesEmu32, O=Self, C=CN"
+        mkdir -p "$HOME/.gradle"
+        printf 'ANDROID_KEY_ALIAS=neskey\nANDROID_KEY_PASSWORD=android\nANDROID_KEY_STORE=%s/release.keystore\nANDROID_KEY_STORE_PASSWORD=android\n' "$HOME" >> "$HOME/.gradle/gradle.properties"
+
+    - name: Build NES.emu APK (arm64)
+      working-directory: NES.emu
       run: |
-        make -f android.mk android-apk CONFIG=Release V=1 -j`nproc`
-        cp build/android/build/outputs/apk/release/PceEmu-release.apk "../EX-Emulators/PceEmu-${COMMIT_PREFIX}.apk"
-    - name: Build Snes9x
-      if: ${{ matrix.image == 'Snes9x' }}
-      working-directory: ${{ matrix.image }}
+        set -o pipefail
+        make -f android.mk android-apk CONFIG=Release -j$(nproc) android_arch=arm64 2>&1 | tee "$RUNNER_TEMP/nes.log"
+      timeout-minutes: 25
+
+    - name: Collect APK
       run: |
-        make -f android.mk android-apk CONFIG=Release V=1 -j`nproc`
-        cp build/android/build/outputs/apk/release/Snes9xEXPlus-release.apk "../EX-Emulators/Snes9xEXPlus-${COMMIT_PREFIX}.apk"
-    - name: Build Snes9x-1.43-9
-      if: ${{ matrix.image == 'Snes9x-1.43' }}
-      working-directory: Snes9x/1.43
-      run: |
-        make -f android.mk android-apk V=1 -j`nproc`
-        cp build/android/build/outputs/apk/release/Snes9xEX-release.apk "../../EX-Emulators/Snes9xEX-${COMMIT_PREFIX}.apk"
-    - name: Build Swan.emu
-      if: ${{ matrix.image == 'Swan.emu' }}
-      working-directory: ${{ matrix.image }}
-      run: |
-        make -f android.mk android-apk CONFIG=Release V=1 -j`nproc`
-        cp build/android/build/outputs/apk/release/SwanEmu-release.apk "../EX-Emulators/SwanEmu-${COMMIT_PREFIX}.apk"
-    - name: Build Saturn.emu
-      if: ${{ matrix.image == 'Saturn.emu' }}
-      working-directory: ${{ matrix.image }}
-      run: |
-        make -f android.mk android-apk CONFIG=Release V=1 -j`nproc`
-        cp build/android/build/outputs/apk/release/SaturnEmu-release.apk "../EX-Emulators/SaturnEmu-${COMMIT_PREFIX}.apk"
-    - name: Upload EX-Emulators artifacts
+        ls -l NES.emu/build/android/build/outputs/apk/release/ || true
+        cp NES.emu/build/android/build/outputs/apk/release/*.apk "$GITHUB_WORKSPACE/NesEmu32-$COMMIT_PREFIX.apk"
+        ls -l "$GITHUB_WORKSPACE"/*.apk
+
+    - name: Upload APK
       uses: actions/upload-artifact@v4
       with:
-        name: ${{ matrix.image }}
-        path: EX-Emulators/
+        name: NesEmu32-apk
+        path: NesEmu32-*.apk
 
-  release:
-    name: Release
-    runs-on: ubuntu-latest
-    needs: [build, build_images]
-    if: github.ref == 'refs/heads/master'
-    steps:
-    - name: Checkout emu-ex-plus-alpha repo
-      uses: actions/checkout@v4
-      with:
-        fetch-depth: 0
-    - name: Download Artifacts
-      uses: actions/download-artifact@v4
-      with:
-        path: EX-Emulators
-        merge-multiple: true
-    - name: Re-ZIP artifacts
-      working-directory: EX-Emulators
+    - name: Summarize failure
+      if: failure()
       run: |
-        mkdir ../dist
-        COMMIT_PREFIX=$(echo ${{ github.sha }} | cut -c1-8)
-        for artifact in *.apk
-        do
-          file_name="${artifact%.apk}"
-          echo "-> Creating ${file_name//-${COMMIT_PREFIX}/}.zip"
-          zip "../dist/${file_name//-${COMMIT_PREFIX}/}.zip" "${file_name}.apk"
+        {
+          echo '## 构建失败日志（尾部）'
+          for f in "$RUNNER_TEMP/imagine.log" "$RUNNER_TEMP/emufw.log" "$RUNNER_TEMP/nes.log"; do
+            [ -f "$f" ] || continue
+            echo "### $(basename "$f")"
+            echo '```'
+            tail -60 "$f"
+            echo '```'
+          done
+        } >> "$GITHUB_STEP_SUMMARY"
+        for f in "$RUNNER_TEMP/imagine.log" "$RUNNER_TEMP/emufw.log" "$RUNNER_TEMP/nes.log"; do
+          [ -f "$f" ] || continue
+          tail -25 "$f" | while IFS= read -r l; do echo "::error::${l}"; done
         done
-        zip -r "../dist/EX-Emulators.zip" *.apk
-    - name: Update Git Tag
-      run: |
-        git tag -f Pre-release
-        git push -f origin Pre-release
-    - name: Create Release
-      # v1.16.0
-      uses: ncipollo/release-action@440c8c1cb0ed28b9f43e4d1d670870f059653174
-      with:
-        prerelease: true
-        allowUpdates: true
-        removeArtifacts: true
-        replacesArtifacts: false
-        tag: Pre-release
-        artifacts: "dist/*.zip"
