@@ -40,6 +40,7 @@ EmuViewController::EmuViewController(ViewAttachParams viewAttach,
 	chatDraftText{viewAttach.rendererTask, &viewAttach.viewManager.defaultFace},
 	chatSendText{viewAttach.rendererTask, &viewAttach.viewManager.defaultFace},
 	chatCloseText{viewAttach.rendererTask, &viewAttach.viewManager.defaultFace},
+	chatInputText{viewAttach.rendererTask, &viewAttach.viewManager.defaultFace},
 	chatBgQuad{viewAttach.rendererTask, {.size = 1}},
 	chatPlayersQuad{viewAttach.rendererTask, {.size = 1}},
 	chatLogQuad{viewAttach.rendererTask, {.size = 1}},
@@ -533,6 +534,8 @@ void EmuViewController::toggleChatOverlay()
 		chatSendText.resetString("Send");
 		chatSendText.compile();
 		updateChatLogText();
+		chatInputText.resetString("[ tap here to type ]");
+		chatInputText.compile();
 		chatCloseText.resetString("X");
 		chatCloseText.compile();
 	}
@@ -551,6 +554,8 @@ void EmuViewController::pushChatMessage(std::string_view str)
 	if(chatVisible)
 	{
 		updateChatLogText();
+		chatInputText.resetString("[ tap here to type ]");
+		chatInputText.compile();
 		chatCloseText.resetString("X");
 		chatCloseText.compile();
 		emuView.postDraw();
@@ -609,41 +614,23 @@ void EmuViewController::drawChatOverlay(Gfx::RendererCommands &__restrict__ cmds
 	if(!chatVisible)
 		return;
 	using namespace Gfx;
+	// 只用一块已知可靠的全屏半透明底，其余全部用文字排版（文字坐标已验证与触摸一致）
 	cmds.basicEffect().disableTexture(cmds);
 	cmds.set(BlendMode::ALPHA);
-	auto drawRect = [&](WRect r, Color c, Gfx::IQuads &quads)
-	{
-		quads.write(0, {.bounds = r.as<int16_t>()});
-		cmds.setColor(c);
-		cmds.drawQuad(quads, 0);
-	};
-	drawRect(chatPanelRect, {.15f, .15f, .15f, .50f}, chatBgQuad);
-	drawRect(chatPlayersRect, {.26f, .26f, .26f, .97f}, chatPlayersQuad);
-	drawRect(chatLogRect, {.22f, .22f, .22f, .97f}, chatLogQuad);
-	drawRect(chatInputRect, {.97f, .97f, .97f, .97f}, chatInputQuad);
-	drawRect(chatSendRect, {.72f, .72f, .72f, .97f}, chatSendQuad);
-	drawRect(chatCloseRect, {.75f, .20f, .20f, .90f}, chatCloseQuad);
+	cmds.setColor({.10f, .10f, .10f, .50f});
+	chatBgQuad.write(0, {.bounds = chatPanelRect.as<int16_t>()});
+	cmds.drawQuad(chatBgQuad, 0);
 	cmds.basicEffect().enableAlphaTexture(cmds);
 	if(chatPlayersText.isVisible())
-	{
-		WRect r = chatPlayersRect;
-		chatPlayersText.draw(cmds, {r.x + 8, r.y + 6 + chatPlayersText.fullHeight() / 2}, LC2DO, ColorName::WHITE);
-	}
+		chatPlayersText.draw(cmds, {chatPlayersRect.x + 16, chatPlayersRect.y + 16 + chatPlayersText.fullHeight() / 2}, LC2DO, ColorName::WHITE);
 	if(chatLogText.isVisible())
-	{
-		WRect r = chatLogRect;
-		chatLogText.draw(cmds, {r.x + 8, r.y + 6 + chatLogText.fullHeight() / 2}, LC2DO, ColorName::WHITE);
-	}
+		chatLogText.draw(cmds, {chatLogRect.x + 16, chatLogRect.y + 16 + chatLogText.fullHeight() / 2}, LC2DO, ColorName::WHITE);
+	if(chatInputText.isVisible())
+		chatInputText.draw(cmds, {chatInputRect.x + 16, chatInputRect.y + 8 + chatInputText.fullHeight() / 2}, LC2DO, ColorName::WHITE);
 	if(chatSendText.isVisible())
-	{
-		WRect r = chatSendRect;
-		chatSendText.draw(cmds, r.pos(C2DO), C2DO, ColorName::BLACK);
-	}
+		chatSendText.draw(cmds, chatSendRect.pos(C2DO), C2DO, ColorName::WHITE);
 	if(chatCloseText.isVisible())
-	{
-		WRect r = chatCloseRect;
-		chatCloseText.draw(cmds, r.pos(C2DO), C2DO, ColorName::WHITE);
-	}
+		chatCloseText.draw(cmds, chatCloseRect.pos(C2DO), C2DO, ColorName::WHITE);
 }
 
 
