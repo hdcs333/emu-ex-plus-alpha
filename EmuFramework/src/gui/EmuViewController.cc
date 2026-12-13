@@ -872,8 +872,12 @@ void EmuViewController::pushAndShowOverEmulation(std::unique_ptr<View> v, const 
 {
 	if(!v)
 		return;
+	auto *vPtr = v.get();
 	uiOverEmu = true;
 	viewStack.pushAndShow(std::move(v), e, false, true);
+	// 游戏画面上的视图不会走 EmuViewController::prepareDraw，手动准备字形，
+	// 否则第一帧只有背景灰框
+	vPtr->prepareDraw();
 	emuView.postDraw();
 }
 }

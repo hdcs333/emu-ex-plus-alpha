@@ -993,7 +993,7 @@ static std::string chatHistoryText()
 	return out;
 }
 
-class LanChatAlertView : public AlertView
+class LanChatAlertView : public AlertView, public MainAppHelper
 {
 public:
 	LanChatAlertView(ViewAttachParams attach):
@@ -1002,10 +1002,13 @@ public:
 		item.emplace_back("Send Message...", attachParams(), [this](Input::Event e)
 		{
 			pushAndShowNewCollectTextInputView(attachParams(), e, "Message", "",
-				[](CollectTextInputView &, const char *str) -> bool
+				[this](CollectTextInputView &, const char *str) -> bool
 				{
 					if(str && *str)
+					{
 						sendChatText(str);
+						refreshLog();
+					}
 					return true;
 				});
 		});
@@ -1019,11 +1022,33 @@ public:
 		});
 	}
 
+	void onShow() override
+	{
+		AlertView::onShow();
+		// 聊天时不要因为键盘/失焦暂停游戏
+		savedPauseUnfocused = app().pauseUnfocused;
+		savedPauseForViews = app().pauseForViews;
+		app().pauseUnfocused = false;
+		app().pauseForViews = false;
+		refreshLog();
+	}
+
+	void onHide() override
+	{
+		app().pauseUnfocused = savedPauseUnfocused;
+		app().pauseForViews = savedPauseForViews;
+		AlertView::onHide();
+	}
+
 	void refreshLog()
 	{
 		setLabel(chatHistoryText());
 		place();
 	}
+
+private:
+	bool savedPauseUnfocused{true};
+	bool savedPauseForViews{true};
 };
 
 static void lanIoLoop(int fd, LanRoom &room)
@@ -1124,16 +1149,6 @@ private:
 	{
 		"Join Room", attachParams(),
 		[this](Input::Event e) { promptJoinRoom(e); }
-	};
-
-	TextMenuItem chatOverlayItem
-	{
-		"Chat Overlay (in-game)", attachParams(),
-		[this](Input::Event e)
-		{
-			app().viewController().toggleChatOverlay();
-			app().showEmulation();
-		}
 	};
 
 	// ---------- 房主：对局域网开放 ----------
@@ -1340,7 +1355,6 @@ public:
 		item.emplace_back(&resetSessionOptions);
 		item.emplace_back(&hostOnLan);
 		item.emplace_back(&joinRoom);
-		item.emplace_back(&chatOverlayItem);
 		// 聊天面板的发送回调（走网络，不依赖本视图对象）
 		app().viewController().setChatSendHandler([](std::string_view msg)
 		{
@@ -1351,6 +1365,7 @@ public:
 		app().viewController().setChatOpenHandler([appPtr = &app()]()
 		{
 			auto &vc = appPtr->viewController();
+			appPtr->showEmulation(); // 先关掉底下的菜单，只留游戏画面
 			auto e = vc.appContext().defaultInputEvent();
 			vc.pushAndShowOverEmulation(std::make_unique<LanChatAlertView>(vc.emuView.attachParams()), e);
 		});
