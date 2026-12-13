@@ -663,7 +663,8 @@ void EmuApp::showUI(bool updateTopView)
 {
 	if(!viewController().isShowingEmulation())
 		return;
-	pauseEmulation();
+	if(pauseForViews)
+		pauseEmulation();
 	configureAppForEmulation(false);
 	videoLayer.setBrightnessScale(menuVideoBrightnessScale);
 	viewController().showMenuView(updateTopView);
