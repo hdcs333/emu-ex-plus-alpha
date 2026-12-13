@@ -168,16 +168,16 @@ jobs:
       if: failure()
       run: |
         {
-          echo '## 构建失败日志（尾部）'
+          echo '## 构建失败（关键错误行）'
           for f in "$RUNNER_TEMP/imagine.log" "$RUNNER_TEMP/emufw.log" "$RUNNER_TEMP/nes.log"; do
             [ -f "$f" ] || continue
             echo "### $(basename "$f")"
             echo '```'
-            tail -60 "$f"
+            grep -m 12 -E 'error:|Error:' "$f" || tail -25 "$f"
             echo '```'
           done
         } >> "$GITHUB_STEP_SUMMARY"
         for f in "$RUNNER_TEMP/imagine.log" "$RUNNER_TEMP/emufw.log" "$RUNNER_TEMP/nes.log"; do
           [ -f "$f" ] || continue
-          tail -25 "$f" | while IFS= read -r l; do echo "::error::${l}"; done
+          grep -m 8 -E 'error:|Error:' "$f" | while IFS= read -r l; do echo "::error::${l}"; done
         done
