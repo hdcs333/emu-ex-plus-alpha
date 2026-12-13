@@ -526,7 +526,6 @@ void EmuViewController::toggleChatOverlay()
 	if(chatVisible)
 	{
 		placeChatPanel();
-		app().postMessage(6, false, std::format("p {}x{}@{}|log {}x{}@{}|in {}x{}@{}|send {}x{}@{}|close {}x{}@{}", chatPanelRect.size().x, chatPanelRect.y, chatPanelRect.x, chatLogRect.size().x, chatLogRect.size().y, chatLogRect.x, chatInputRect.size().x, chatInputRect.size().y, chatInputRect.x, chatSendRect.size().x, chatSendRect.size().y, chatSendRect.x, chatCloseRect.size().x, chatCloseRect.y, chatCloseRect.x));
 		if(chatPlayersProvider)
 			chatPlayers = chatPlayersProvider();
 		chatPlayersText.resetString(chatPlayers.empty() ? std::string{"Players\n1P  --\n2P  --"} : chatPlayers);
@@ -604,11 +603,6 @@ void EmuViewController::placeChatPanel()
 		chatCloseRect = {{x + w - closeW - pad, y + pad}, {closeW, closeW}};
 }
 
-// 绘制坐标系是 layout 坐标系的一半（实测），统一减半
-static WRect halfRect(WRect r)
-{
-	return {{int(r.x) / 2, int(r.y) / 2}, {int(r.size().x) / 2, int(r.size().y) / 2}};
-}
 
 void EmuViewController::drawChatOverlay(Gfx::RendererCommands &__restrict__ cmds)
 {
@@ -619,7 +613,7 @@ void EmuViewController::drawChatOverlay(Gfx::RendererCommands &__restrict__ cmds
 	cmds.set(BlendMode::ALPHA);
 	auto drawRect = [&](WRect r, Color c, Gfx::IQuads &quads)
 	{
-		quads.write(0, {.bounds = halfRect(r).as<int16_t>()});
+		quads.write(0, {.bounds = r.as<int16_t>()});
 		cmds.setColor(c);
 		cmds.drawQuad(quads, 0);
 	};
@@ -632,22 +626,22 @@ void EmuViewController::drawChatOverlay(Gfx::RendererCommands &__restrict__ cmds
 	cmds.basicEffect().enableAlphaTexture(cmds);
 	if(chatPlayersText.isVisible())
 	{
-		WRect r = halfRect(chatPlayersRect);
+		WRect r = chatPlayersRect;
 		chatPlayersText.draw(cmds, {r.x + 8, r.y + 6 + chatPlayersText.fullHeight() / 2}, LC2DO, ColorName::WHITE);
 	}
 	if(chatLogText.isVisible())
 	{
-		WRect r = halfRect(chatLogRect);
+		WRect r = chatLogRect;
 		chatLogText.draw(cmds, {r.x + 8, r.y + 6 + chatLogText.fullHeight() / 2}, LC2DO, ColorName::WHITE);
 	}
 	if(chatSendText.isVisible())
 	{
-		WRect r = halfRect(chatSendRect);
+		WRect r = chatSendRect;
 		chatSendText.draw(cmds, r.pos(C2DO), C2DO, ColorName::BLACK);
 	}
 	if(chatCloseText.isVisible())
 	{
-		WRect r = halfRect(chatCloseRect);
+		WRect r = chatCloseRect;
 		chatCloseText.draw(cmds, r.pos(C2DO), C2DO, ColorName::WHITE);
 	}
 }
@@ -679,7 +673,6 @@ bool EmuViewController::chatInputEvent(const Input::Event &e)
 		return false;
 	auto pos = motionEv->pos();
 	if(motionEv->state() == Input::Action::PUSHED)
-		app().postMessage(3, false, std::format("tap {}x{} panel {}x{}@{}", pos.x, pos.y, chatPanelRect.size().x, chatPanelRect.size().y, chatPanelRect.x));
 	if(!chatPanelRect.overlaps(pos))
 		return false;
 	if(chatLogRect.overlaps(pos))
