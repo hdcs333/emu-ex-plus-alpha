@@ -140,6 +140,7 @@ void EmuViewController::pushAndShow(std::unique_ptr<View> v, const Input::Event 
 void EmuViewController::pop()
 {
 	viewStack.pop();
+	uiOverEmu = viewStack.hasModalView();
 }
 
 void EmuViewController::popTo(View &v)
@@ -172,7 +173,7 @@ bool EmuViewController::inputEvent(const Input::Event& e)
 					{
 						auto v = chatViewFactory(emuView.attachParams());
 						if(v)
-							pushAndShowModal(std::move(v), e, false);
+							pushAndShowOverEmulation(std::move(v), e);
 					}
 					else
 						toggleChatOverlay();
@@ -185,6 +186,8 @@ bool EmuViewController::inputEvent(const Input::Event& e)
 				return true; // 面板打开时不让触摸漏到虚拟手柄
 			}
 		}
+		if(uiOverEmu && viewStack.hasModalView() && viewStack.inputEvent(e))
+			return true;
 		return inputView.inputEvent(e);
 	}
 	return viewStack.inputEvent(e);
@@ -194,6 +197,8 @@ bool EmuViewController::extraWindowInputEvent(const Input::Event &e)
 {
 	if(showingEmulation && e.keyEvent())
 	{
+		if(uiOverEmu && viewStack.hasModalView() && viewStack.inputEvent(e))
+			return true;
 		return inputView.inputEvent(e);
 	}
 	return false;
@@ -409,6 +414,8 @@ bool EmuViewController::drawMainWindow(Window &win, WindowDrawParams params, Gfx
 				emuView.draw(cmds);
 			}
 			inputView.draw(cmds);
+			if(uiOverEmu && viewStack.hasModalView())
+				viewStack.draw(cmds);
 			drawChatButton(cmds);
 			drawChatOverlay(cmds);
 			emuView.drawStatsText(cmds);

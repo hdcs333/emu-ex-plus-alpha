@@ -126,6 +126,8 @@ public:
 	void setChatPlayers(std::string text) { chatPlayers = std::move(text); }
 	void setChatPlayersProvider(std::function<std::string()> func) { chatPlayersProvider = std::move(func); }
 	void setChatViewFactory(std::function<std::unique_ptr<View>(ViewAttachParams)> func) { chatViewFactory = std::move(func); }
+	void pushAndShowOverEmulation(std::unique_ptr<View> v, const Input::Event &e);
+	bool isUiOverEmulation() const { return uiOverEmu; }
 
 public:
 	EmuView emuView;
@@ -159,6 +161,7 @@ private:
 	std::function<void(std::string_view)> onChatSend;
 	std::function<std::string()> chatPlayersProvider;
 	std::function<std::unique_ptr<View>(ViewAttachParams)> chatViewFactory;
+	bool uiOverEmu{};
 	std::unique_ptr<Input::TextField> chatField;
 	Gfx::Text chatBtnText;
 	Gfx::IQuads chatBtnBg;
