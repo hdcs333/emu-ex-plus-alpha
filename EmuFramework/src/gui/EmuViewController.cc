@@ -585,7 +585,7 @@ void EmuViewController::updateChatLogText()
 void EmuViewController::placeChatPanel()
 {
 	// 全屏：直接铺满模拟区域
-	auto vr = inputView.viewRect();
+	auto vr = emuView.viewRect();
 	int x = int(vr.x), y = int(vr.y), w = int(vr.size().x), h = int(vr.size().y);
 	int pad = std::max(6, w / 90);
 	int playersW = w * 24 / 100;
