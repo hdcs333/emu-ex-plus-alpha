@@ -782,4 +782,13 @@ void EmuViewController::drawChatButton(Gfx::RendererCommands &__restrict__ cmds)
 	cmds.basicEffect().enableAlphaTexture(cmds);
 	chatBtnText.draw(cmds, chatBtnRect.pos(LC2DO), LC2DO, ColorName::WHITE);
 }
+
+void EmuViewController::pushAndShowOverEmulation(std::unique_ptr<View> v, const Input::Event &e)
+{
+	if(!v)
+		return;
+	uiOverEmu = true;
+	viewStack.pushAndShow(std::move(v), e, false, true);
+	emuView.postDraw();
+}
 }
