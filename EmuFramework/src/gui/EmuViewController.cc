@@ -621,4 +621,106 @@ void EmuViewController::drawChatOverlay(Gfx::RendererCommands &__restrict__ cmds
 	}
 }
 
+
+void EmuViewController::openChatInputField()
+{
+	if(chatField)
+	{
+		chatField->place(chatInputRect);
+		return;
+	}
+	chatField = std::make_unique<Input::TextField>(appContext(),
+		[this](const char *str)
+		{
+			if(!str)
+				return;
+			chatDraft = str;
+		},
+		chatDraft.c_str(), "Message",
+		chatLogText.face()->fontSettings().pixelHeight());
+	chatField->place(chatInputRect);
+}
+
+bool EmuViewController::chatInputEvent(const Input::Event &e)
+{
+	auto *motionEv = e.motionEvent();
+	if(!motionEv || !motionEv->isPointer())
+		return false;
+	auto pos = motionEv->pos();
+	if(!chatPanelRect.overlaps(pos))
+		return false;
+	if(motionEv->state() != Input::Action::PUSHED)
+		return true;
+	if(chatInputRect.overlaps(pos))
+	{
+		openChatInputField();
+		return true;
+	}
+	if(chatSendRect.overlaps(pos))
+	{
+		if(chatField)
+			chatField->finish();
+		if(onChatSend && chatDraft.size())
+		{
+			onChatSend(chatDraft);
+			chatDraft.clear();
+		}
+		emuView.postDraw();
+		return true;
+	}
+	return true;
+}
+
+void EmuViewController::placeChatButton()
+{
+	auto *vCtrl = inputView.activeVController();
+	if(!vCtrl)
+		return;
+	WRect anchor{};
+	bool found = false;
+	for(auto &e : vCtrl->guiElements())
+	{
+		e.visit(overloaded
+		{
+			[&](VControllerUIButtonGroup &grp)
+			{
+				for(auto &btn : grp.buttons)
+				{
+					if(!btn.key.codes[0])
+						continue;
+					if(AppKeyCode(btn.key.codes[0]) != AppKeyCode::openMenu)
+						continue;
+					anchor = btn.realBounds();
+					found = true;
+				}
+			},
+			[](auto &) {}
+		});
+		if(found)
+			break;
+	}
+	if(!found)
+		return;
+	int btnW = (int)anchor.size().x;
+	int btnH = (int)anchor.size().y;
+	if(btnW <= 0 || btnH <= 0)
+		return;
+	WRect r{{}, {btnW, btnH}};
+	r.setPos({anchor.pos(LC2DO).x - btnW - 8, anchor.pos(LC2DO).y}, LC2DO);
+	chatBtnRect = r;
+	chatBtnBg.write(0, {.bounds = r.as<int16_t>()});
+}
+
+void EmuViewController::drawChatButton(Gfx::RendererCommands &__restrict__ cmds) const
+{
+	if(chatBtnRect.size().x <= 0)
+		return;
+	using namespace Gfx;
+	cmds.basicEffect().disableTexture(cmds);
+	cmds.set(BlendMode::ALPHA);
+	cmds.setColor({1., 1., 1., .30});
+	cmds.drawQuad(chatBtnBg, 0);
+	cmds.basicEffect().enableAlphaTexture(cmds);
+	chatBtnText.draw(cmds, chatBtnRect.pos(LC2DO), LC2DO, ColorName::WHITE);
+}
 }
