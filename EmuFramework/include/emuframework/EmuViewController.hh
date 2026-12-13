@@ -146,7 +146,7 @@ public:
 private:
 	bool chatVisible{};
 	Gfx::Text chatPlayersText, chatLogText, chatDraftText, chatSendText;
-	Gfx::IQuads chatQuad;
+	Gfx::IQuads chatBgQuad, chatPlayersQuad, chatLogQuad, chatInputQuad, chatSendQuad;
 	WRect chatPanelRect{}, chatPlayersRect{}, chatLogRect{}, chatInputRect{}, chatSendRect{};
 	std::array<std::string, 24> chatMsgs{};
 	unsigned chatMsgNext{};

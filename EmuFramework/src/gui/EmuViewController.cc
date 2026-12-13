@@ -39,7 +39,11 @@ EmuViewController::EmuViewController(ViewAttachParams viewAttach,
 	chatLogText{viewAttach.rendererTask, &viewAttach.viewManager.defaultFace},
 	chatDraftText{viewAttach.rendererTask, &viewAttach.viewManager.defaultFace},
 	chatSendText{viewAttach.rendererTask, &viewAttach.viewManager.defaultFace},
-	chatQuad{viewAttach.rendererTask, {.size = 1}},
+	chatBgQuad{viewAttach.rendererTask, {.size = 1}},
+	chatPlayersQuad{viewAttach.rendererTask, {.size = 1}},
+	chatLogQuad{viewAttach.rendererTask, {.size = 1}},
+	chatInputQuad{viewAttach.rendererTask, {.size = 1}},
+	chatSendQuad{viewAttach.rendererTask, {.size = 1}},
 	chatBtnText{viewAttach.rendererTask, &viewAttach.viewManager.defaultFace},
 	chatBtnBg{viewAttach.rendererTask, {.size = 1}}
 {
@@ -573,21 +577,24 @@ void EmuViewController::updateChatLogText()
 
 void EmuViewController::placeChatPanel()
 {
+	// 全屏：直接铺满模拟区域
 	auto vr = emuView.viewRect();
-	int vx = int(vr.x), vy = int(vr.y), vw = int(vr.size().x), vh = int(vr.size().y);
-	int pad = std::max(6, vw / 90);
-	int pw = vw * 82 / 100;
-	int ph = vh * 86 / 100;
-	int px = vx + (vw - pw) / 2;
-	int py = vy + (vh - ph) / 2;
-	int playersW = pw * 22 / 100;
-	int rowH = ph * 74 / 100;
-	int sendW = pw * 16 / 100;
-	chatPanelRect = {{px, py}, {pw, ph}};
-	chatPlayersRect = {{px, py}, {playersW, ph}};
-	chatLogRect = {{px + playersW + pad, py}, {pw - playersW - pad * 2, rowH}};
-	chatInputRect = {{px + playersW + pad, py + rowH + pad}, {pw - playersW - sendW - pad * 3, ph - rowH - pad * 2}};
-	chatSendRect = {{px + pw - sendW - pad, py + rowH + pad}, {sendW, ph - rowH - pad * 2}};
+	int x = int(vr.x), y = int(vr.y), w = int(vr.size().x), h = int(vr.size().y);
+	int pad = std::max(6, w / 90);
+	int playersW = w * 24 / 100;
+	int rowH = h * 78 / 100;
+	int sendW = w * 16 / 100;
+	int inputH = h - rowH - pad * 2;
+	chatPanelRect = {{x, y}, {w, h}};
+	chatPlayersRect = {{x, y}, {playersW, h}};
+	chatLogRect = {{x + playersW + pad, y + pad}, {w - playersW - pad * 2, rowH - pad}};
+	chatInputRect = {{x + playersW + pad, y + rowH + pad}, {w - playersW - sendW - pad * 3, inputH}};
+	chatSendRect = {{x + w - sendW - pad, y + rowH + pad}, {sendW, inputH}};
+	chatBgQuad.write(0, {.bounds = chatPanelRect.as<int16_t>()});
+	chatPlayersQuad.write(0, {.bounds = chatPlayersRect.as<int16_t>()});
+	chatLogQuad.write(0, {.bounds = chatLogRect.as<int16_t>()});
+	chatInputQuad.write(0, {.bounds = chatInputRect.as<int16_t>()});
+	chatSendQuad.write(0, {.bounds = chatSendRect.as<int16_t>()});
 }
 
 void EmuViewController::drawChatOverlay(Gfx::RendererCommands &__restrict__ cmds)
@@ -597,33 +604,22 @@ void EmuViewController::drawChatOverlay(Gfx::RendererCommands &__restrict__ cmds
 	using namespace Gfx;
 	cmds.basicEffect().disableTexture(cmds);
 	cmds.set(BlendMode::ALPHA);
-	auto drawRect = [&](WRect r, Color c)
-	{
-		chatQuad.write(0, {.bounds = r.as<int16_t>()});
-		cmds.setColor(c);
-		cmds.drawQuad(chatQuad, 0);
-	};
-	drawRect(chatPanelRect, {.18f, .18f, .18f, .97f});
-	drawRect(chatPlayersRect, {.26f, .26f, .26f, .97f});
-	drawRect(chatLogRect, {.26f, .26f, .26f, .97f});
-	drawRect(chatInputRect, {.97f, .97f, .97f, .97f});
-	drawRect(chatSendRect, {.72f, .72f, .72f, .97f});
+	cmds.setColor({.18f, .18f, .18f, .97f});
+	cmds.drawQuad(chatBgQuad, 0);
+	cmds.setColor({.26f, .26f, .26f, .97f});
+	cmds.drawQuad(chatPlayersQuad, 0);
+	cmds.drawQuad(chatLogQuad, 0);
+	cmds.setColor({.97f, .97f, .97f, .97f});
+	cmds.drawQuad(chatInputQuad, 0);
+	cmds.setColor({.72f, .72f, .72f, .97f});
+	cmds.drawQuad(chatSendQuad, 0);
 	cmds.basicEffect().enableAlphaTexture(cmds);
 	if(chatPlayersText.isVisible())
-	{
-		int y = chatPlayersRect.y + 10 + chatPlayersText.fullHeight() / 2;
-		chatPlayersText.draw(cmds, {chatPlayersRect.x + 12, y}, LC2DO, ColorName::WHITE);
-	}
+		chatPlayersText.draw(cmds, {chatPlayersRect.x + 12, chatPlayersRect.y + 10 + chatPlayersText.fullHeight() / 2}, LC2DO, ColorName::WHITE);
 	if(chatLogText.isVisible())
-	{
-		int y = chatLogRect.y + 10 + chatLogText.fullHeight() / 2;
-		chatLogText.draw(cmds, {chatLogRect.x + 12, y}, LC2DO, ColorName::WHITE);
-	}
+		chatLogText.draw(cmds, {chatLogRect.x + 12, chatLogRect.y + 10 + chatLogText.fullHeight() / 2}, LC2DO, ColorName::WHITE);
 	if(chatSendText.isVisible())
-	{
-		auto center = chatSendRect.pos(C2DO);
-		chatSendText.draw(cmds, center, C2DO, ColorName::BLACK);
-	}
+		chatSendText.draw(cmds, chatSendRect.pos(C2DO), C2DO, ColorName::BLACK);
 }
 
 
