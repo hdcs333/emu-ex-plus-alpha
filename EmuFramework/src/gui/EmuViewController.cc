@@ -526,7 +526,7 @@ void EmuViewController::toggleChatOverlay()
 	if(chatVisible)
 	{
 		placeChatPanel();
-		app().postMessage(4, false, std::format("panel {}x{} at {},{} | emuRect {}x{}", chatPanelRect.size().x, chatPanelRect.size().y, chatPanelRect.x, chatPanelRect.y, emuView.viewRect().size().x, emuView.viewRect().size().y));
+		app().postMessage(6, false, std::format("p {}x{}@{}|log {}x{}@{}|in {}x{}@{}|send {}x{}@{}|close {}x{}@{}", chatPanelRect.size().x, chatPanelRect.y, chatPanelRect.x, chatLogRect.size().x, chatLogRect.size().y, chatLogRect.x, chatInputRect.size().x, chatInputRect.size().y, chatInputRect.x, chatSendRect.size().x, chatSendRect.size().y, chatSendRect.x, chatCloseRect.size().x, chatCloseRect.y, chatCloseRect.x));
 		if(chatPlayersProvider)
 			chatPlayers = chatPlayersProvider();
 		chatPlayersText.resetString(chatPlayers.empty() ? std::string{"Players\n1P  --\n2P  --"} : chatPlayers);
@@ -585,7 +585,7 @@ void EmuViewController::updateChatLogText()
 void EmuViewController::placeChatPanel()
 {
 	// 全屏：直接铺满模拟区域
-	auto vr = emuView.viewRect();
+	auto vr = inputView.viewRect();
 	int x = int(vr.x), y = int(vr.y), w = int(vr.size().x), h = int(vr.size().y);
 	int pad = std::max(6, w / 90);
 	int playersW = w * 24 / 100;
@@ -597,8 +597,11 @@ void EmuViewController::placeChatPanel()
 	chatLogRect = {{x + playersW + pad, y + pad}, {w - playersW - pad * 2, rowH - pad}};
 	chatInputRect = {{x + playersW + pad, y + rowH + pad}, {w - playersW - sendW - pad * 3, inputH}};
 	chatSendRect = {{x + w - sendW - pad, y + rowH + pad}, {sendW, inputH}};
-	int closeW = std::min(56, std::max(28, h / 10));
-	chatCloseRect = {{x + w - closeW - pad, y + pad}, {closeW, closeW}};
+	int closeW = (int)std::max<int>(28, chatBtnRect.size().x);
+	if(chatBtnRect.size().x > 0)
+		chatCloseRect = {{chatBtnRect.x - closeW - 8, chatBtnRect.y}, {closeW, (int)chatBtnRect.size().y}};
+	else
+		chatCloseRect = {{x + w - closeW - pad, y + pad}, {closeW, closeW}};
 	chatBgQuad.write(0, {.bounds = chatPanelRect.as<int16_t>()});
 	chatPlayersQuad.write(0, {.bounds = chatPlayersRect.as<int16_t>()});
 	chatLogQuad.write(0, {.bounds = chatLogRect.as<int16_t>()});
