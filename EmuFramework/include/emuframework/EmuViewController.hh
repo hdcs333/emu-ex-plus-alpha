@@ -146,9 +146,9 @@ public:
 
 private:
 	bool chatVisible{};
-	Gfx::Text chatLogText, chatSendText, chatInputText, chatPendingText;
+	Gfx::Text chatLogText, chatSendText, chatInputText, chatPendingText, chatCloseText;
 	Gfx::IQuads chatBgQuad;
-	WRect chatPanelRect{}, chatLogRect{}, chatInputRect{}, chatSendRect{}, chatPendingRect{};
+	WRect chatPanelRect{}, chatLogRect{}, chatInputRect{}, chatSendRect{}, chatPendingRect{}, chatCloseRect{};
 	std::array<std::string, 24> chatMsgs{};
 	unsigned chatMsgNext{};
 	std::string chatDraft;
@@ -159,6 +159,9 @@ private:
 	int chatPendingFrames{};
 	int chatBorderW{};
 	int chatPadW{};
+	bool chatNeedsPrepare{};
+	bool chatLogDirty{};
+	bool chatInputDirty{};
 	std::function<void(std::string_view)> onChatSend;
 	std::function<bool(std::string&)> onChatPump;
 	bool uiOverEmu{};
