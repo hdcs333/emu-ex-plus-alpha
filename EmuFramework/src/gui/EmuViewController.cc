@@ -379,37 +379,9 @@ void EmuViewController::prepareDraw()
 	chatBtnText.face()->precacheAlphaNum(emuView.renderer());
 	if(chatVisible)
 	{
-		// 聊天面板的字形/排版/纹理全部在渲染线程的 prepareDraw 里做
 		if(chatNeedsPrepare)
-		{
-			placeChatPanel();
-			auto prep = [&](Gfx::Text &t, std::string_view s)
-			{
-				t.resetString(s);
-				t.makeGlyphs();
-				t.compile();
-			};
-			prep(chatSendText, "SEND");
-			prep(chatPendingText, "pending");
-			prep(chatCloseText, "X");
-			chatBtnText.face()->precacheAlphaNum(emuView.renderer());
-			chatLogDirty = true;
-			chatInputDirty = true;
-			chatNeedsPrepare = false;
-		}
-		if(chatLogDirty)
-		{
-			updateChatLogText();
-			chatLogDirty = false;
-		}
-		if(chatInputDirty)
-		{
-			chatInputShown = chatDraft.empty() ? std::string{"[ tap here to type ]"} : chatDraft;
-			chatInputText.resetString(chatInputShown);
-			chatInputText.makeGlyphs();
-			chatInputText.compile({.maxLineSize = std::max(1, int(chatInputRect.size().x) - chatPadW * 2)});
-			chatInputDirty = false;
-		}
+			prepareChatOverlay();
+		updateChatOverlayTexts();
 	}
 	emuView.prepareDraw();
 	viewStack.prepareDraw();
@@ -576,12 +548,14 @@ void EmuViewController::toggleChatOverlay()
 		chatInputDirty = true;
 		chatInputShown.clear();
 		chatPendingFrames = 0;
+		placeChatPanel(); // 纯坐标计算，顺手算好
 	}
 	else if(chatField)
 	{
 		chatField->cancel();
 		chatField.reset();
 	}
+	app().postMessage(chatVisible ? std::string{"chat: on"} : std::string{"chat: off"});
 	emuView.postDraw();
 }
 
@@ -661,6 +635,9 @@ void EmuViewController::drawChatOverlay(Gfx::RendererCommands &__restrict__ cmds
 	if(!chatVisible)
 		return;
 	using namespace Gfx;
+	if(chatNeedsPrepare)
+		prepareChatOverlay();
+	updateChatOverlayTexts();
 	cmds.set(BlendMode::ALPHA);
 	cmds.basicEffect().disableTexture(cmds);
 	auto fillRect = [&](WRect r, Color4F c)
@@ -721,6 +698,42 @@ void EmuViewController::openChatInputField()
 		chatDraft.c_str(), "Message",
 		chatLogText.face()->fontSettings().pixelHeight());
 	chatField->place(chatInputRect);
+}
+
+void EmuViewController::prepareChatOverlay()
+{
+	// 排版只做纯数学；字形/纹理在渲染线程里生成
+	placeChatPanel();
+	auto prep = [&](Gfx::Text &t, std::string_view s)
+	{
+		t.resetString(s);
+		t.makeGlyphs();
+		t.compile();
+	};
+	prep(chatSendText, "SEND");
+	prep(chatPendingText, "pending");
+	prep(chatCloseText, "X");
+	chatLogText.face()->precacheAlphaNum(emuView.renderer());
+	chatLogDirty = true;
+	chatInputDirty = true;
+	chatNeedsPrepare = false;
+}
+
+void EmuViewController::updateChatOverlayTexts()
+{
+	if(chatLogDirty)
+	{
+		updateChatLogText();
+		chatLogDirty = false;
+	}
+	if(chatInputDirty)
+	{
+		chatInputShown = chatDraft.empty() ? std::string{"[ tap here to type ]"} : chatDraft;
+		chatInputText.resetString(chatInputShown);
+		chatInputText.makeGlyphs();
+		chatInputText.compile({.maxLineSize = std::max(1, int(chatInputRect.size().x) - chatPadW * 2)});
+		chatInputDirty = false;
+	}
 }
 
 bool EmuViewController::chatInputEvent(const Input::Event &e)

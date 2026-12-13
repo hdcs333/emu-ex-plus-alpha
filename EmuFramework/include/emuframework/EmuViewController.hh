@@ -175,6 +175,8 @@ private:
 	void drawChatOverlay(Gfx::RendererCommands &cmds);
 	bool chatInputEvent(const Input::Event &e);
 	void updateChatLogText();
+	void prepareChatOverlay();
+	void updateChatOverlayTexts();
 	void openChatInputField();
 };
 
