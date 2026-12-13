@@ -549,21 +549,26 @@ void EmuViewController::pushChatMessage(std::string_view str)
 
 void EmuViewController::updateChatLogText()
 {
+	auto lineH = std::max<int>(1, chatLogText.face()->nominalHeight());
+	int lines = std::max<int>(2, int(chatLogRect.size().y) / lineH);
+	unsigned total = chatMsgNext < chatMsgs.size() ? chatMsgNext : (unsigned)chatMsgs.size();
+	unsigned skip = std::min<unsigned>((unsigned)std::max(0, chatScroll), total);
+	unsigned end = total - skip;
+	unsigned start = end > (unsigned)lines ? end - (unsigned)lines : 0;
 	std::string str;
-	unsigned count = chatMsgNext < chatMsgs.size() ? chatMsgNext : (unsigned)chatMsgs.size();
-	for(unsigned i = 0; i < count; i++)
+	for(unsigned i = start; i < end; i++)
 	{
-		unsigned idx = (chatMsgNext - count + i) % chatMsgs.size();
+		unsigned idx = (chatMsgNext - total + i) % chatMsgs.size();
 		if(chatMsgs[idx].empty())
 			continue;
 		str += chatMsgs[idx];
-		if(str.empty() || str.back() != '\n')
+		if(str.size() && str.back() != '\n')
 			str += '\n';
 	}
 	if(str.empty())
 		str = "(no messages)";
 	chatLogText.resetString(str);
-	chatLogText.compile({.maxLineSize = std::max(1, int(chatLogRect.size().x) - 20)});
+	chatLogText.compile({.maxLineSize = std::max(1, int(chatLogRect.size().x) - 24)});
 }
 
 void EmuViewController::placeChatPanel()
@@ -649,6 +654,23 @@ bool EmuViewController::chatInputEvent(const Input::Event &e)
 	auto pos = motionEv->pos();
 	if(!chatPanelRect.overlaps(pos))
 		return false;
+	if(chatLogRect.overlaps(pos))
+	{
+		if(motionEv->state() == Input::Action::PUSHED)
+		{
+			chatDragStartY = pos.y;
+			chatDragStartScroll = chatScroll;
+		}
+		else if(motionEv->moved())
+		{
+			auto lineH = std::max<int>(1, chatLogText.face()->nominalHeight());
+			int delta = (pos.y - chatDragStartY) / lineH;
+			chatScroll = std::max(0, chatDragStartScroll + delta);
+			updateChatLogText();
+			emuView.postDraw();
+		}
+		return true;
+	}
 	if(motionEv->state() != Input::Action::PUSHED)
 		return true;
 	if(chatInputRect.overlaps(pos))

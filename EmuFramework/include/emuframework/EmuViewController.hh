@@ -151,6 +151,9 @@ private:
 	std::array<std::string, 24> chatMsgs{};
 	unsigned chatMsgNext{};
 	std::string chatDraft;
+	int chatScroll{};
+	int chatDragStartY{};
+	int chatDragStartScroll{};
 	std::string chatPlayers;
 	std::function<void(std::string_view)> onChatSend;
 	std::function<std::string()> chatPlayersProvider;
