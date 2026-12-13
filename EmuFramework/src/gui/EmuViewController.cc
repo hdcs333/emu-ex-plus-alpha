@@ -171,8 +171,8 @@ bool EmuViewController::inputEvent(const Input::Event& e)
 			}
 			if(chatVisible)
 			{
-				if(chatInputEvent(e))
-					return true;
+				chatInputEvent(e);
+				return true; // 面板打开时不让触摸漏到虚拟手柄
 			}
 		}
 		return inputView.inputEvent(e);
@@ -665,6 +665,8 @@ bool EmuViewController::chatInputEvent(const Input::Event &e)
 	if(!motionEv || !motionEv->isPointer())
 		return false;
 	auto pos = motionEv->pos();
+	if(motionEv->state() == Input::Action::PUSHED)
+		app().postMessage(3, false, std::format("tap {}x{} panel {}x{}@{}", pos.x, pos.y, chatPanelRect.size().x, chatPanelRect.size().y, chatPanelRect.x));
 	if(!chatPanelRect.overlaps(pos))
 		return false;
 	if(chatLogRect.overlaps(pos))
