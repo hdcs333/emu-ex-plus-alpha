@@ -35,18 +35,11 @@ EmuViewController::EmuViewController(ViewAttachParams viewAttach,
 	inputView{viewAttach, vCtrl, videoLayer},
 	popup{viewAttach},
 	viewStack{viewAttach, app()},
-	chatPlayersText{viewAttach.rendererTask, &viewAttach.viewManager.defaultFace},
 	chatLogText{viewAttach.rendererTask, &viewAttach.viewManager.defaultFace},
-	chatDraftText{viewAttach.rendererTask, &viewAttach.viewManager.defaultFace},
 	chatSendText{viewAttach.rendererTask, &viewAttach.viewManager.defaultFace},
-	chatCloseText{viewAttach.rendererTask, &viewAttach.viewManager.defaultFace},
 	chatInputText{viewAttach.rendererTask, &viewAttach.viewManager.defaultFace},
+	chatPendingText{viewAttach.rendererTask, &viewAttach.viewManager.defaultFace},
 	chatBgQuad{viewAttach.rendererTask, {.size = 1}},
-	chatPlayersQuad{viewAttach.rendererTask, {.size = 1}},
-	chatLogQuad{viewAttach.rendererTask, {.size = 1}},
-	chatInputQuad{viewAttach.rendererTask, {.size = 1}},
-	chatSendQuad{viewAttach.rendererTask, {.size = 1}},
-	chatCloseQuad{viewAttach.rendererTask, {.size = 1}},
 	chatBtnText{viewAttach.rendererTask, &viewAttach.viewManager.defaultFace},
 	chatBtnBg{viewAttach.rendererTask, {.size = 1}}
 {
@@ -168,16 +161,7 @@ bool EmuViewController::inputEvent(const Input::Event& e)
 			if(chatBtnRect.overlaps(pos))
 			{
 				if(motionEv->state() == Input::Action::PUSHED)
-				{
-					if(chatViewFactory)
-					{
-						auto v = chatViewFactory(emuView.attachParams());
-						if(v)
-							pushAndShowOverEmulation(std::move(v), e);
-					}
-					else
-						toggleChatOverlay();
-				}
+					toggleChatOverlay();
 				return true;
 			}
 			if(chatVisible)
@@ -385,11 +369,11 @@ void EmuViewController::prepareDraw()
 	chatBtnText.face()->precacheAlphaNum(emuView.renderer());
 	if(chatVisible)
 	{
-		chatPlayersText.makeGlyphs();
-		chatLogText.makeGlyphs();
-		chatSendText.makeGlyphs();
-		for(auto *t : {&chatPlayersText, &chatLogText, &chatSendText})
+		for(auto *t : {&chatLogText, &chatSendText, &chatInputText, &chatPendingText})
+		{
+			t->makeGlyphs();
 			t->face()->precacheAlphaNum(emuView.renderer());
+		}
 	}
 	emuView.prepareDraw();
 	viewStack.prepareDraw();
@@ -416,6 +400,13 @@ bool EmuViewController::drawMainWindow(Window &win, WindowDrawParams params, Gfx
 			inputView.draw(cmds);
 			if(uiOverEmu && viewStack.hasModalView())
 				viewStack.draw(cmds);
+			if(onChatPump)
+			{
+				// 主线程取网络线程收到的聊天消息（每帧最多 8 条）
+				std::string msg;
+				for(int i = 0; i < 8 && onChatPump(msg); i++)
+					pushChatMessage(msg);
+			}
 			drawChatButton(cmds);
 			drawChatOverlay(cmds);
 			emuView.drawStatsText(cmds);
@@ -543,17 +534,13 @@ void EmuViewController::toggleChatOverlay()
 	if(chatVisible)
 	{
 		placeChatPanel();
-		if(chatPlayersProvider)
-			chatPlayers = chatPlayersProvider();
-		chatPlayersText.resetString(chatPlayers.empty() ? std::string{"Players\n1P  --\n2P  --"} : chatPlayers);
-		chatPlayersText.compile();
-		chatSendText.resetString("Send");
+		chatSendText.resetString("SEND");
 		chatSendText.compile();
+		chatPendingText.resetString("pending");
+		chatPendingText.compile();
+		chatInputShown.clear();
+		chatPendingFrames = 0;
 		updateChatLogText();
-		chatInputText.resetString("[ tap here to type ]");
-		chatInputText.compile();
-		chatCloseText.resetString("X");
-		chatCloseText.compile();
 	}
 	else if(chatField)
 	{
@@ -569,11 +556,8 @@ void EmuViewController::pushChatMessage(std::string_view str)
 	chatMsgNext++;
 	if(chatVisible)
 	{
+		chatScroll = 0; // 新消息自动回到底部
 		updateChatLogText();
-		chatInputText.resetString("[ tap here to type ]");
-		chatInputText.compile();
-		chatCloseText.resetString("X");
-		chatCloseText.compile();
 		emuView.postDraw();
 	}
 }
@@ -599,29 +583,38 @@ void EmuViewController::updateChatLogText()
 	if(str.empty())
 		str = "(no messages)";
 	chatLogText.resetString(str);
-	chatLogText.compile({.maxLineSize = std::max(1, int(chatLogRect.size().x) - 24)});
+	chatLogText.compile({.maxLineSize = std::max(1, int(chatLogRect.size().x) - chatPadW * 2)});
 }
 
 void EmuViewController::placeChatPanel()
 {
-	// 全屏：直接铺满模拟区域
+	// multiness 风格的小面板：居中，紫色描边，上输入、中消息、下 pending + SEND
 	auto vr = emuView.viewRect();
-	int x = int(vr.x), y = int(vr.y), w = int(vr.size().x), h = int(vr.size().y);
-	int pad = std::max(6, w / 90);
-	int playersW = w * 24 / 100;
-	int rowH = h * 78 / 100;
-	int sendW = w * 16 / 100;
-	int inputH = h - rowH - pad * 2;
-	chatPanelRect = {{x, y}, {w, h}};
-	chatPlayersRect = {{x, y}, {playersW, h}};
-	chatLogRect = {{x + playersW + pad, y + pad}, {w - playersW - pad * 2, rowH - pad}};
-	chatInputRect = {{x + playersW + pad, y + rowH + pad}, {w - playersW - sendW - pad * 3, inputH}};
-	chatSendRect = {{x + w - sendW - pad, y + rowH + pad}, {sendW, inputH}};
-	int closeW = (int)std::max<int>(28, chatBtnRect.size().x);
-	if(chatBtnRect.size().x > 0)
-		chatCloseRect = {{chatBtnRect.x - closeW - 8, chatBtnRect.y}, {closeW, (int)chatBtnRect.size().y}};
-	else
-		chatCloseRect = {{x + w - closeW - pad, y + pad}, {closeW, closeW}};
+	int W = int(vr.size().x), H = int(vr.size().y);
+	if(W <= 0 || H <= 0)
+		return;
+	int lineH = std::max<int>(1, chatLogText.face()->nominalHeight());
+	chatBorderW = std::max(3, lineH / 7);
+	chatPadW = std::max(4, lineH / 3);
+	int pw = std::min(std::max(W * 52 / 100, lineH * 10), W - 8);
+	int ph = std::min(std::max(H * 38 / 100, lineH * 7), H - 8);
+	int px = int(vr.x) + (W - pw) / 2;
+	int py = int(vr.y) + (H - ph) / 2;
+	chatPanelRect = {{px, py}, {pw, ph}};
+	int ix = px + chatBorderW + chatPadW;
+	int iy = py + chatBorderW + chatPadW;
+	int iw = pw - (chatBorderW + chatPadW) * 2;
+	int inH = lineH * 2;
+	int sendH = lineH * 2;
+	int sendW = std::max(pw * 24 / 100, lineH * 4);
+	chatInputRect = {{ix, iy}, {iw, inH}};
+	int sendX = px + pw - chatBorderW - chatPadW - sendW;
+	int sendY = py + ph - chatBorderW - chatPadW - sendH;
+	chatSendRect = {{sendX, sendY}, {sendW, sendH}};
+	chatPendingRect = {{ix, sendY - chatPadW - lineH}, {iw, lineH}};
+	int logTop = iy + inH + chatPadW;
+	int logH = std::max(lineH, chatPendingRect.y - chatPadW - logTop);
+	chatLogRect = {{ix, logTop}, {iw, logH}};
 }
 
 
@@ -630,29 +623,52 @@ void EmuViewController::drawChatOverlay(Gfx::RendererCommands &__restrict__ cmds
 	if(!chatVisible)
 		return;
 	using namespace Gfx;
-	// 只用一块已知可靠的全屏半透明底，其余全部用文字排版（文字坐标已验证与触摸一致）
-	cmds.basicEffect().disableTexture(cmds);
 	cmds.set(BlendMode::ALPHA);
-	cmds.setColor({.10f, .10f, .10f, .50f});
-	chatBgQuad.write(0, {.bounds = chatPanelRect.as<int16_t>()});
-	cmds.drawQuad(chatBgQuad, 0);
+	cmds.basicEffect().disableTexture(cmds);
+	auto fillRect = [&](WRect r, Color4F c)
+	{
+		chatBgQuad.write(0, {.bounds = r.as<int16_t>()});
+		cmds.setColor(c);
+		cmds.drawQuad(chatBgQuad, 0);
+	};
+	// 紫色外框 + 深色内底
+	fillRect(chatPanelRect, Color4F{.24f, .16f, .55f, 1.f});
+	WRect inner{{chatPanelRect.x + chatBorderW, chatPanelRect.y + chatBorderW},
+		{chatPanelRect.size().x - chatBorderW * 2, chatPanelRect.size().y - chatBorderW * 2}};
+	fillRect(inner, Color4F{.05f, .05f, .05f, .92f});
+	// 输入框（白）与发送按钮（浅灰）
+	fillRect(chatInputRect, Color4F{.94f, .94f, .94f, 1.f});
+	fillRect(chatSendRect, Color4F{.72f, .72f, .72f, 1.f});
 	cmds.basicEffect().enableAlphaTexture(cmds);
-	if(chatPlayersText.isVisible())
-		chatPlayersText.draw(cmds, {chatPlayersRect.x + 16, chatPlayersRect.y + 16 + chatPlayersText.fullHeight() / 2}, LC2DO, ColorName::WHITE);
-	if(chatLogText.isVisible())
-		chatLogText.draw(cmds, {chatLogRect.x + 16, chatLogRect.y + 16 + chatLogText.fullHeight() / 2}, LC2DO, ColorName::WHITE);
+
+	// 输入框内容 / 占位提示
+	{
+		std::string shown = chatDraft.empty() ? std::string{"[ tap here to type ]"} : chatDraft;
+		if(chatInputShown != shown)
+		{
+			chatInputShown = shown;
+			chatInputText.resetString(shown);
+			chatInputText.compile({.maxLineSize = std::max(1, int(chatInputRect.size().x) - chatPadW * 2)});
+		}
+	}
 	if(chatInputText.isVisible())
-		chatInputText.draw(cmds, {chatInputRect.x + 16, chatInputRect.y + 8 + chatInputText.fullHeight() / 2}, LC2DO, ColorName::WHITE);
+	{
+		Color4F inputColor = chatDraft.empty() ? Color4F{.45f, .45f, .45f, 1.f} : Color4F(ColorName::BLACK);
+		chatInputText.draw(cmds, {chatInputRect.x + chatPadW, chatInputRect.y + int(chatInputRect.size().y) / 2}, LC2DO, inputColor);
+	}
+	if(chatLogText.isVisible())
+		chatLogText.draw(cmds, {chatLogRect.x + chatPadW, chatLogRect.y + chatLogText.fullHeight() / 2}, LC2DO, ColorName::WHITE);
+	// pending 状态（发送后短暂显示，模仿 multiness）
+	if(chatPendingFrames > 0)
+	{
+		chatPendingFrames--;
+		if(chatPendingText.isVisible())
+			chatPendingText.draw(cmds, {chatPendingRect.x + int(chatPendingRect.size().x) - chatPadW - chatPendingText.pixelSize().x,
+				chatPendingRect.y + chatPendingRect.size().y / 2}, LC2DO, Color4F{.70f, .70f, .70f, 1.f});
+	}
 	if(chatSendText.isVisible())
-	{
-		int tx = chatSendRect.x + (int(chatSendRect.size().x) - chatSendText.pixelSize().x) / 2;
-		chatSendText.draw(cmds, {tx, chatSendRect.y + 8 + chatSendText.fullHeight() / 2}, LC2DO, ColorName::WHITE);
-	}
-	if(chatCloseText.isVisible())
-	{
-		int tx = chatCloseRect.x + (int(chatCloseRect.size().x) - chatCloseText.pixelSize().x) / 2;
-		chatCloseText.draw(cmds, {tx, chatCloseRect.y + chatCloseText.fullHeight() / 2}, LC2DO, ColorName::WHITE);
-	}
+		chatSendText.draw(cmds, {chatSendRect.x + (int(chatSendRect.size().x) - int(chatSendText.pixelSize().x)) / 2,
+			chatSendRect.y + int(chatSendRect.size().y) / 2}, LC2DO, ColorName::BLACK);
 }
 
 
@@ -681,9 +697,12 @@ bool EmuViewController::chatInputEvent(const Input::Event &e)
 	if(!motionEv || !motionEv->isPointer())
 		return false;
 	auto pos = motionEv->pos();
-	if(motionEv->state() == Input::Action::PUSHED)
-	if(!chatPanelRect.overlaps(pos))
-		return false;
+	if(motionEv->state() == Input::Action::PUSHED && !chatPanelRect.overlaps(pos))
+	{
+		// 点面板外面就关闭（multiness 里也是再点一次信封关掉）
+		toggleChatOverlay();
+		return true;
+	}
 	if(chatLogRect.overlaps(pos))
 	{
 		if(motionEv->state() == Input::Action::PUSHED)
@@ -701,13 +720,6 @@ bool EmuViewController::chatInputEvent(const Input::Event &e)
 		}
 		return true;
 	}
-	if(chatCloseRect.overlaps(pos))
-	{
-		if(motionEv->state() == Input::Action::PUSHED)
-			toggleChatOverlay();
-		return true;
-	}
-	if(motionEv->state() != Input::Action::PUSHED)
 	if(motionEv->state() != Input::Action::PUSHED)
 		return true;
 	if(chatInputRect.overlaps(pos))
@@ -723,6 +735,7 @@ bool EmuViewController::chatInputEvent(const Input::Event &e)
 		{
 			onChatSend(chatDraft);
 			chatDraft.clear();
+			chatPendingFrames = 150;
 		}
 		emuView.postDraw();
 		return true;

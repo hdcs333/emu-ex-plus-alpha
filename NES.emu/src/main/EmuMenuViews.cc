@@ -972,7 +972,7 @@ static void sendChatText(const std::string &text)
 		std::scoped_lock lock{room.sendMtx};
 		sendFrame(fd, MSG_CHAT, text);
 	}
-	room.pushChat("me: " + text);
+	room.pushChat("Me: " + text);
 }
 
 static void lanIoLoop(int fd, LanRoom &room)
@@ -1004,7 +1004,7 @@ static void lanIoLoop(int fd, LanRoom &room)
 			break;
 		if(type == MSG_CHAT)
 		{
-			room.pushChat("peer: " + payload);
+			room.pushChat("2P: " + payload);
 		}
 		else if(type == MSG_PING)
 		{
@@ -1036,76 +1036,6 @@ static void lanIoLoop(int fd, LanRoom &room)
 }
 
 
-static std::string chatPlayersLine()
-{
-	auto &room = lanRoom();
-	int lat = room.latencyMs.load();
-	auto latStr = lat < 0 ? std::string{"--"} : std::format("{}ms", lat);
-	if(room.hosting)
-		return std::format("Players: 1P (you) / 2P (peer) {}", latStr);
-	if(room.connFd.load() >= 0)
-		return std::format("Players: 1P (host) / 2P (you) {}", latStr);
-	return std::string{"Players: -- / --"};
-}
-
-class LanChatView : public TableView
-{
-public:
-	static constexpr unsigned MSG_LINES = 14;
-	LanChatView(ViewAttachParams attach);
-	void onShow() override;
-private:
-	TextMenuItem playersItem;
-	TextMenuItem sendItem;
-	TextMenuItem closeItem;
-	std::array<TextMenuItem, MSG_LINES> msgItem;
-	std::array<MenuItem*, MSG_LINES + 3> items;
-	void refresh();
-};
-
-LanChatView::LanChatView(ViewAttachParams attach):
-	TableView{"LAN Chat", attach, items},
-	playersItem{chatPlayersLine(), attachParams(), [](Input::Event){}},
-	sendItem{"Type Message...", attachParams(), [this](Input::Event e)
-	{
-		pushAndShowNewCollectTextInputView(attachParams(), e, "Message", "",
-			[](CollectTextInputView &, const char *str) -> bool
-			{
-				if(str && *str)
-					sendChatText(str);
-				return true;
-			});
-	}},
-	closeItem{"Close", attachParams(), [this](Input::Event e) { dismiss(); }}
-{
-	for(auto &m : msgItem)
-		m.compile("");
-	refresh();
-}
-
-void LanChatView::refresh()
-{
-	auto &room = lanRoom();
-	unsigned shown = std::min<unsigned>(room.history.size(), MSG_LINES);
-	unsigned first = room.history.size() - shown;
-	items[0] = &sendItem;
-	items[1] = &playersItem;
-	for(unsigned i = 0; i < MSG_LINES; i++)
-	{
-		if(i < shown)
-			msgItem[i].compile(room.history[first + i]);
-		else
-			msgItem[i].compile("");
-		items[2 + i] = &msgItem[i];
-	}
-	items[MSG_LINES + 2] = &closeItem;
-}
-
-void LanChatView::onShow()
-{
-	refresh();
-	TableView::onShow();
-}
 } // namespace
 // =======================================================
 class CustomSystemActionsView : public SystemActionsView
@@ -1155,54 +1085,11 @@ private:
 		}
 	};
 
-	TextMenuItem chatItem
-	{
-		"Chat (send message)", attachParams(),
-		[this](Input::Event e)
-		{
-			if(lanRoom().connFd.load() < 0)
-			{
-				app().postMessage("Not connected to a room");
-				return;
-			}
-			pushAndShowNewCollectValueInputView<const char*>(attachParams(), e, "Message", "",
-				[this](CollectTextInputView &, auto text)
-				{
-					if(!text || !*text)
-						return false;
-					sendChat(std::string{text});
-					return true;
-				});
-		}
-	};
-
-	// ---------- 聊天发送 ----------
-	void sendChat(std::string text)
-	{
-		auto &room = lanRoom();
-		int fd = room.connFd.load();
-		if(fd < 0)
-		{
-			app().postMessage("Not connected to a room");
-			return;
-		}
-		bool ok;
-		{
-			std::scoped_lock lock{room.sendMtx};
-			ok = sendFrame(fd, MSG_CHAT, text);
-		}
-		if(!ok)
-		{
-			app().postMessage("Send failed, peer may be gone");
-			return;
-		}
-		room.pushChat("me: " + text);
-	}
-
 	// ---------- 房主：对局域网开放 ----------
 	void startLanHost()
 	{
 		auto &room = lanRoom();
+		if(room.hosting)
 		{
 			app().postMessage(4, false, std::format("LAN room already open on {}", room.port));
 			return;
@@ -1402,7 +1289,6 @@ public:
 		item.emplace_back(&resetSessionOptions);
 		item.emplace_back(&hostOnLan);
 		item.emplace_back(&joinRoom);
-		item.emplace_back(&chatItem);
 		item.emplace_back(&chatOverlayItem);
 		// 聊天面板的发送回调（走网络，不依赖本视图对象）
 		app().viewController().setChatSendHandler([](std::string_view msg)
@@ -1410,22 +1296,11 @@ public:
 			if(msg.size())
 				sendChatText(std::string{msg});
 		});
-		app().viewController().setChatPlayersProvider([]()
+		// 游戏内叠层每帧从网络收件箱取消息（不打开菜单也能实时显示）
+		app().viewController().setChatPumpHandler([](std::string &out)
 		{
-			auto &room = lanRoom();
-			int lat = room.latencyMs.load();
-			auto latStr = lat < 0 ? std::string{"--"} : std::format("{}ms", lat);
-			if(room.hosting)
-				return std::format("Players\n1P (you)\n2P (peer) {}", latStr);
-			if(room.connFd.load() >= 0)
-				return std::format("Players\n1P (host)\n2P (you) {}", latStr);
-			return std::string{"Players\n1P  --\n2P  --"};
+			return lanRoom().popChat(out);
 		});
-		app().viewController().setChatViewFactory([](ViewAttachParams attach) -> std::unique_ptr<View>
-		{
-			return std::make_unique<LanChatView>(attach);
-		});
-		item.emplace_back(&close);
 		item.emplace_back(&close);
 	}
 
@@ -1433,10 +1308,18 @@ public:
 	{
 		SystemActionsView::onShow();
 		refreshFDSItem();
-		if(lanRoom().hosting)
 		if(!lanRoom().hosting && lanRoom().connFd.load() < 0)
+		{
 			app().pauseUnfocused = true; // 未联机时恢复默认（失焦暂停）
 			app().pauseForViews = true;
+		}
+		else
+		{
+			// 联机期间打开界面不暂停，聊天/菜单都叠在模拟画面上
+			app().pauseUnfocused = false;
+			app().pauseForViews = false;
+		}
+		if(lanRoom().hosting)
 			lanRoom().setStatus(std::format("open on {}", roomAddressStr(lanRoom().port)));
 		auto hostStatus = lanRoom().getStatus();
 		hostOnLan.compile(hostStatus.empty() ? std::string{"Host on LAN"} : std::format("Host on LAN ({})", hostStatus));

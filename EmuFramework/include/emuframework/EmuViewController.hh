@@ -123,9 +123,7 @@ public:
 	void pushChatMessage(std::string_view str);
 	bool isChatOverlayVisible() const { return chatVisible; }
 	void setChatSendHandler(std::function<void(std::string_view)> func) { onChatSend = std::move(func); }
-	void setChatPlayers(std::string text) { chatPlayers = std::move(text); }
-	void setChatPlayersProvider(std::function<std::string()> func) { chatPlayersProvider = std::move(func); }
-	void setChatViewFactory(std::function<std::unique_ptr<View>(ViewAttachParams)> func) { chatViewFactory = std::move(func); }
+	void setChatPumpHandler(std::function<bool(std::string&)> func) { onChatPump = std::move(func); }
 	void pushAndShowOverEmulation(std::unique_ptr<View> v, const Input::Event &e);
 	bool isUiOverEmulation() const { return uiOverEmu; }
 
@@ -148,19 +146,21 @@ public:
 
 private:
 	bool chatVisible{};
-	Gfx::Text chatPlayersText, chatLogText, chatDraftText, chatSendText, chatCloseText, chatInputText;
-	Gfx::IQuads chatBgQuad, chatPlayersQuad, chatLogQuad, chatInputQuad, chatSendQuad, chatCloseQuad;
-	WRect chatPanelRect{}, chatPlayersRect{}, chatLogRect{}, chatInputRect{}, chatSendRect{}, chatCloseRect{};
+	Gfx::Text chatLogText, chatSendText, chatInputText, chatPendingText;
+	Gfx::IQuads chatBgQuad;
+	WRect chatPanelRect{}, chatLogRect{}, chatInputRect{}, chatSendRect{}, chatPendingRect{};
 	std::array<std::string, 24> chatMsgs{};
 	unsigned chatMsgNext{};
 	std::string chatDraft;
+	std::string chatInputShown;
 	int chatScroll{};
 	int chatDragStartY{};
 	int chatDragStartScroll{};
-	std::string chatPlayers;
+	int chatPendingFrames{};
+	int chatBorderW{};
+	int chatPadW{};
 	std::function<void(std::string_view)> onChatSend;
-	std::function<std::string()> chatPlayersProvider;
-	std::function<std::unique_ptr<View>(ViewAttachParams)> chatViewFactory;
+	std::function<bool(std::string&)> onChatPump;
 	bool uiOverEmu{};
 	std::unique_ptr<Input::TextField> chatField;
 	Gfx::Text chatBtnText;
