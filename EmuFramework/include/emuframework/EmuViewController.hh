@@ -125,6 +125,7 @@ public:
 	void setChatSendHandler(std::function<void(std::string_view)> func) { onChatSend = std::move(func); }
 	void setChatPlayers(std::string text) { chatPlayers = std::move(text); }
 	void setChatPlayersProvider(std::function<std::string()> func) { chatPlayersProvider = std::move(func); }
+	void setChatViewFactory(std::function<std::unique_ptr<View>(ViewAttachParams)> func) { chatViewFactory = std::move(func); }
 
 public:
 	EmuView emuView;
@@ -157,6 +158,7 @@ private:
 	std::string chatPlayers;
 	std::function<void(std::string_view)> onChatSend;
 	std::function<std::string()> chatPlayersProvider;
+	std::function<std::unique_ptr<View>(ViewAttachParams)> chatViewFactory;
 	std::unique_ptr<Input::TextField> chatField;
 	Gfx::Text chatBtnText;
 	Gfx::IQuads chatBtnBg;

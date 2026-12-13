@@ -33,6 +33,7 @@
 #include <thread>
 #include <deque>
 #include <vector>
+#include <array>
 #include <algorithm>
 #include <fstream>
 #include <cstring>
@@ -788,6 +789,7 @@ struct LanRoom
 	std::string status;
 	std::string clientStatus;
 	std::deque<std::string> chatIn;
+	std::vector<std::string> history;
 	std::mutex sendMtx;
 
 	void setStatus(std::string str)
@@ -818,6 +820,9 @@ struct LanRoom
 	{
 		std::scoped_lock lock{mtx};
 		chatIn.emplace_back(std::move(str));
+		history.emplace_back(str);
+		if(history.size() > 200)
+			history.erase(history.begin());
 	}
 
 	bool popChat(std::string &out)
@@ -1031,6 +1036,77 @@ static void lanIoLoop(int fd, LanRoom &room)
 	room.setStatus("peer disconnected");
 }
 
+
+static std::string chatPlayersLine()
+{
+	auto &room = lanRoom();
+	int lat = room.latencyMs.load();
+	auto latStr = lat < 0 ? std::string{"--"} : std::format("{}ms", lat);
+	if(room.hosting)
+		return std::format("Players: 1P (you) / 2P (peer) {}", latStr);
+	if(room.connFd.load() >= 0)
+		return std::format("Players: 1P (host) / 2P (you) {}", latStr);
+	return std::string{"Players: -- / --"};
+}
+
+class LanChatView : public TableView
+{
+public:
+	static constexpr unsigned MSG_LINES = 14;
+	LanChatView(ViewAttachParams attach);
+	void onShow() override;
+private:
+	TextMenuItem playersItem;
+	TextMenuItem sendItem;
+	TextMenuItem closeItem;
+	std::array<TextMenuItem, MSG_LINES> msgItem;
+	std::array<MenuItem*, MSG_LINES + 3> items;
+	void refresh();
+};
+
+LanChatView::LanChatView(ViewAttachParams attach):
+	TableView{"LAN Chat", attach, items},
+	playersItem{chatPlayersLine(), attachParams(), [](Input::Event){}},
+	sendItem{"Send Message...", attachParams(), [this](Input::Event e)
+	{
+		pushAndShowNewCollectTextInputView(attachParams(), e, "Message", "",
+			[](CollectTextInputView &, const char *str) -> bool
+			{
+				if(str && *str)
+					sendChatText(str);
+				return true;
+			});
+	}},
+	closeItem{"Close", attachParams(), [this](Input::Event e) { dismiss(); }}
+{
+	for(auto &m : msgItem)
+		m.compile("");
+	refresh();
+}
+
+void LanChatView::refresh()
+{
+	auto &room = lanRoom();
+	unsigned shown = std::min<unsigned>(room.history.size(), MSG_LINES);
+	unsigned first = room.history.size() - shown;
+	items[0] = &playersItem;
+	for(unsigned i = 0; i < MSG_LINES; i++)
+	{
+		if(i < shown)
+			msgItem[i].compile(room.history[first + i]);
+		else
+			msgItem[i].compile("");
+		items[1 + i] = &msgItem[i];
+	}
+	items[MSG_LINES + 1] = &sendItem;
+	items[MSG_LINES + 2] = &closeItem;
+}
+
+void LanChatView::onShow()
+{
+	refresh();
+	TableView::onShow();
+}
 } // namespace
 // =======================================================
 class CustomSystemActionsView : public SystemActionsView
@@ -1155,6 +1231,7 @@ private:
 		room.port = port;
 		room.hosting = true;
 		room.setStatus(std::format("open on {}", roomAddressStr(port)));
+		app().pauseUnfocused = false; // 联机期间不要因失焦暂停
 		app().postMessage(4, false, std::format("LAN room open\n{}", roomAddressStr(port)));
 		if(room.worker.joinable())
 			room.worker.detach();
@@ -1344,6 +1421,11 @@ public:
 				return std::format("Players\n1P (host)\n2P (you) {}", latStr);
 			return std::string{"Players\n1P  --\n2P  --"};
 		});
+		app().viewController().setChatViewFactory([](ViewAttachParams attach) -> std::unique_ptr<View>
+		{
+			return std::make_unique<LanChatView>(attach);
+		});
+		item.emplace_back(&close);
 		item.emplace_back(&close);
 	}
 
@@ -1352,6 +1434,8 @@ public:
 		SystemActionsView::onShow();
 		refreshFDSItem();
 		if(lanRoom().hosting)
+		if(!lanRoom().hosting && lanRoom().connFd.load() < 0)
+			app().pauseUnfocused = true; // 未联机时恢复默认（失焦暂停）
 			lanRoom().setStatus(std::format("open on {}", roomAddressStr(lanRoom().port)));
 		auto hostStatus = lanRoom().getStatus();
 		hostOnLan.compile(hostStatus.empty() ? std::string{"Host on LAN"} : std::format("Host on LAN ({})", hostStatus));

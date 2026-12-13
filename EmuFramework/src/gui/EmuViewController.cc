@@ -167,7 +167,16 @@ bool EmuViewController::inputEvent(const Input::Event& e)
 			if(chatBtnRect.overlaps(pos))
 			{
 				if(motionEv->state() == Input::Action::PUSHED)
-					toggleChatOverlay();
+				{
+					if(chatViewFactory)
+					{
+						auto v = chatViewFactory(attachParams());
+						if(v)
+							pushAndShowModal(std::move(v), e, false);
+					}
+					else
+						toggleChatOverlay();
+				}
 				return true;
 			}
 			if(chatVisible)
