@@ -39,11 +39,13 @@ EmuViewController::EmuViewController(ViewAttachParams viewAttach,
 	chatLogText{viewAttach.rendererTask, &viewAttach.viewManager.defaultFace},
 	chatDraftText{viewAttach.rendererTask, &viewAttach.viewManager.defaultFace},
 	chatSendText{viewAttach.rendererTask, &viewAttach.viewManager.defaultFace},
+	chatCloseText{viewAttach.rendererTask, &viewAttach.viewManager.defaultFace},
 	chatBgQuad{viewAttach.rendererTask, {.size = 1}},
 	chatPlayersQuad{viewAttach.rendererTask, {.size = 1}},
 	chatLogQuad{viewAttach.rendererTask, {.size = 1}},
 	chatInputQuad{viewAttach.rendererTask, {.size = 1}},
 	chatSendQuad{viewAttach.rendererTask, {.size = 1}},
+	chatCloseQuad{viewAttach.rendererTask, {.size = 1}},
 	chatBtnText{viewAttach.rendererTask, &viewAttach.viewManager.defaultFace},
 	chatBtnBg{viewAttach.rendererTask, {.size = 1}}
 {
@@ -524,6 +526,7 @@ void EmuViewController::toggleChatOverlay()
 	if(chatVisible)
 	{
 		placeChatPanel();
+		app().postMessage(4, false, std::format("panel {}x{} at {},{} | emuRect {}x{}", chatPanelRect.size().x, chatPanelRect.size().y, chatPanelRect.x, chatPanelRect.y, emuView.viewRect().size().x, emuView.viewRect().size().y));
 		if(chatPlayersProvider)
 			chatPlayers = chatPlayersProvider();
 		chatPlayersText.resetString(chatPlayers.empty() ? std::string{"Players\n1P  --\n2P  --"} : chatPlayers);
@@ -531,6 +534,8 @@ void EmuViewController::toggleChatOverlay()
 		chatSendText.resetString("Send");
 		chatSendText.compile();
 		updateChatLogText();
+		chatCloseText.resetString("X");
+		chatCloseText.compile();
 	}
 	else if(chatField)
 	{
@@ -547,6 +552,8 @@ void EmuViewController::pushChatMessage(std::string_view str)
 	if(chatVisible)
 	{
 		updateChatLogText();
+		chatCloseText.resetString("X");
+		chatCloseText.compile();
 		emuView.postDraw();
 	}
 }
@@ -590,6 +597,8 @@ void EmuViewController::placeChatPanel()
 	chatLogRect = {{x + playersW + pad, y + pad}, {w - playersW - pad * 2, rowH - pad}};
 	chatInputRect = {{x + playersW + pad, y + rowH + pad}, {w - playersW - sendW - pad * 3, inputH}};
 	chatSendRect = {{x + w - sendW - pad, y + rowH + pad}, {sendW, inputH}};
+	int closeW = std::min(56, std::max(28, h / 10));
+	chatCloseRect = {{x + w - closeW - pad, y + pad}, {closeW, closeW}};
 	chatBgQuad.write(0, {.bounds = chatPanelRect.as<int16_t>()});
 	chatPlayersQuad.write(0, {.bounds = chatPlayersRect.as<int16_t>()});
 	chatLogQuad.write(0, {.bounds = chatLogRect.as<int16_t>()});
@@ -604,7 +613,7 @@ void EmuViewController::drawChatOverlay(Gfx::RendererCommands &__restrict__ cmds
 	using namespace Gfx;
 	cmds.basicEffect().disableTexture(cmds);
 	cmds.set(BlendMode::ALPHA);
-	cmds.setColor({.18f, .18f, .18f, .97f});
+	cmds.setColor({.15f, .15f, .15f, .50f});
 	cmds.drawQuad(chatBgQuad, 0);
 	cmds.setColor({.26f, .26f, .26f, .97f});
 	cmds.drawQuad(chatPlayersQuad, 0);
@@ -613,11 +622,16 @@ void EmuViewController::drawChatOverlay(Gfx::RendererCommands &__restrict__ cmds
 	cmds.drawQuad(chatInputQuad, 0);
 	cmds.setColor({.72f, .72f, .72f, .97f});
 	cmds.drawQuad(chatSendQuad, 0);
+	cmds.setColor({.75f, .20f, .20f, .90f});
+	cmds.drawQuad(chatCloseQuad, 0);
 	cmds.basicEffect().enableAlphaTexture(cmds);
 	if(chatPlayersText.isVisible())
 		chatPlayersText.draw(cmds, {chatPlayersRect.x + 12, chatPlayersRect.y + 10 + chatPlayersText.fullHeight() / 2}, LC2DO, ColorName::WHITE);
 	if(chatLogText.isVisible())
 		chatLogText.draw(cmds, {chatLogRect.x + 12, chatLogRect.y + 10 + chatLogText.fullHeight() / 2}, LC2DO, ColorName::WHITE);
+	if(chatCloseText.isVisible())
+		chatCloseText.draw(cmds, chatCloseRect.pos(C2DO), C2DO, ColorName::WHITE);
+	if(chatSendText.isVisible())
 	if(chatSendText.isVisible())
 		chatSendText.draw(cmds, chatSendRect.pos(C2DO), C2DO, ColorName::BLACK);
 }
@@ -667,6 +681,13 @@ bool EmuViewController::chatInputEvent(const Input::Event &e)
 		}
 		return true;
 	}
+	if(chatCloseRect.overlaps(pos))
+	{
+		if(motionEv->state() == Input::Action::PUSHED)
+			toggleChatOverlay();
+		return true;
+	}
+	if(motionEv->state() != Input::Action::PUSHED)
 	if(motionEv->state() != Input::Action::PUSHED)
 		return true;
 	if(chatInputRect.overlaps(pos))
