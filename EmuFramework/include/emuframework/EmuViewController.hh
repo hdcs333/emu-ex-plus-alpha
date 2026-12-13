@@ -21,6 +21,9 @@
 #ifndef IG_USE_MODULE_IMAGINE
 #include <imagine/gui/ViewStack.hh>
 #include <imagine/gui/ToastView.hh>
+#include <imagine/gfx/GfxText.hh>
+#include <imagine/gfx/Quads.hh>
+#include <imagine/input/TextField.hh>
 
 #ifndef IG_USE_MODULE_STD
 #include <array>
