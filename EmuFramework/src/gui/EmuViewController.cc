@@ -602,11 +602,12 @@ void EmuViewController::placeChatPanel()
 		chatCloseRect = {{chatBtnRect.x - closeW - 8, chatBtnRect.y}, {closeW, (int)chatBtnRect.size().y}};
 	else
 		chatCloseRect = {{x + w - closeW - pad, y + pad}, {closeW, closeW}};
-	chatBgQuad.write(0, {.bounds = chatPanelRect.as<int16_t>()});
-	chatPlayersQuad.write(0, {.bounds = chatPlayersRect.as<int16_t>()});
-	chatLogQuad.write(0, {.bounds = chatLogRect.as<int16_t>()});
-	chatInputQuad.write(0, {.bounds = chatInputRect.as<int16_t>()});
-	chatSendQuad.write(0, {.bounds = chatSendRect.as<int16_t>()});
+}
+
+// 绘制坐标系是 layout 坐标系的一半（实测），统一减半
+static WRect halfRect(WRect r)
+{
+	return {{int(r.x) / 2, int(r.y) / 2}, {int(r.size().x) / 2, int(r.size().y) / 2}};
 }
 
 void EmuViewController::drawChatOverlay(Gfx::RendererCommands &__restrict__ cmds)
@@ -616,27 +617,39 @@ void EmuViewController::drawChatOverlay(Gfx::RendererCommands &__restrict__ cmds
 	using namespace Gfx;
 	cmds.basicEffect().disableTexture(cmds);
 	cmds.set(BlendMode::ALPHA);
-	cmds.setColor({.15f, .15f, .15f, .50f});
-	cmds.drawQuad(chatBgQuad, 0);
-	cmds.setColor({.26f, .26f, .26f, .97f});
-	cmds.drawQuad(chatPlayersQuad, 0);
-	cmds.drawQuad(chatLogQuad, 0);
-	cmds.setColor({.97f, .97f, .97f, .97f});
-	cmds.drawQuad(chatInputQuad, 0);
-	cmds.setColor({.72f, .72f, .72f, .97f});
-	cmds.drawQuad(chatSendQuad, 0);
-	cmds.setColor({.75f, .20f, .20f, .90f});
-	cmds.drawQuad(chatCloseQuad, 0);
+	auto drawRect = [&](WRect r, Color c, Gfx::IQuads &quads)
+	{
+		quads.write(0, {.bounds = halfRect(r).as<int16_t>()});
+		cmds.setColor(c);
+		cmds.drawQuad(quads, 0);
+	};
+	drawRect(chatPanelRect, {.15f, .15f, .15f, .50f}, chatBgQuad);
+	drawRect(chatPlayersRect, {.26f, .26f, .26f, .97f}, chatPlayersQuad);
+	drawRect(chatLogRect, {.22f, .22f, .22f, .97f}, chatLogQuad);
+	drawRect(chatInputRect, {.97f, .97f, .97f, .97f}, chatInputQuad);
+	drawRect(chatSendRect, {.72f, .72f, .72f, .97f}, chatSendQuad);
+	drawRect(chatCloseRect, {.75f, .20f, .20f, .90f}, chatCloseQuad);
 	cmds.basicEffect().enableAlphaTexture(cmds);
 	if(chatPlayersText.isVisible())
-		chatPlayersText.draw(cmds, {chatPlayersRect.x + 12, chatPlayersRect.y + 10 + chatPlayersText.fullHeight() / 2}, LC2DO, ColorName::WHITE);
+	{
+		WRect r = halfRect(chatPlayersRect);
+		chatPlayersText.draw(cmds, {r.x + 8, r.y + 6 + chatPlayersText.fullHeight() / 2}, LC2DO, ColorName::WHITE);
+	}
 	if(chatLogText.isVisible())
-		chatLogText.draw(cmds, {chatLogRect.x + 12, chatLogRect.y + 10 + chatLogText.fullHeight() / 2}, LC2DO, ColorName::WHITE);
+	{
+		WRect r = halfRect(chatLogRect);
+		chatLogText.draw(cmds, {r.x + 8, r.y + 6 + chatLogText.fullHeight() / 2}, LC2DO, ColorName::WHITE);
+	}
+	if(chatSendText.isVisible())
+	{
+		WRect r = halfRect(chatSendRect);
+		chatSendText.draw(cmds, r.pos(C2DO), C2DO, ColorName::BLACK);
+	}
 	if(chatCloseText.isVisible())
-		chatCloseText.draw(cmds, chatCloseRect.pos(C2DO), C2DO, ColorName::WHITE);
-	if(chatSendText.isVisible())
-	if(chatSendText.isVisible())
-		chatSendText.draw(cmds, chatSendRect.pos(C2DO), C2DO, ColorName::BLACK);
+	{
+		WRect r = halfRect(chatCloseRect);
+		chatCloseText.draw(cmds, r.pos(C2DO), C2DO, ColorName::WHITE);
+	}
 }
 
 
