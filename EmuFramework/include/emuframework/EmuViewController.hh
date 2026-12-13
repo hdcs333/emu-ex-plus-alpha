@@ -124,6 +124,7 @@ public:
 	bool isChatOverlayVisible() const { return chatVisible; }
 	void setChatSendHandler(std::function<void(std::string_view)> func) { onChatSend = std::move(func); }
 	void setChatPlayers(std::string text) { chatPlayers = std::move(text); }
+	void setChatPlayersProvider(std::function<std::string()> func) { chatPlayersProvider = std::move(func); }
 
 public:
 	EmuView emuView;
@@ -152,6 +153,7 @@ private:
 	std::string chatDraft;
 	std::string chatPlayers;
 	std::function<void(std::string_view)> onChatSend;
+	std::function<std::string()> chatPlayersProvider;
 	std::unique_ptr<Input::TextField> chatField;
 	Gfx::Text chatBtnText;
 	Gfx::IQuads chatBtnBg;

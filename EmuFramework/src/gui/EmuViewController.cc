@@ -518,6 +518,8 @@ void EmuViewController::toggleChatOverlay()
 	if(chatVisible)
 	{
 		placeChatPanel();
+		if(chatPlayersProvider)
+			chatPlayers = chatPlayersProvider();
 		chatPlayersText.resetString(chatPlayers.empty() ? std::string{"Players\n1P  --\n2P  --"} : chatPlayers);
 		chatPlayersText.compile();
 		chatSendText.resetString("Send");

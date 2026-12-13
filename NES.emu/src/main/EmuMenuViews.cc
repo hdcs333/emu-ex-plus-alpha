@@ -35,6 +35,8 @@
 #include <vector>
 #include <algorithm>
 #include <fstream>
+#include <cstring>
+#include <chrono>
 import system;
 import emuex;
 import imagine;
@@ -780,6 +782,7 @@ struct LanRoom
 	std::thread worker;
 	int listenFd{-1};
 	std::atomic<int> connFd{-1};
+	std::atomic<int> latencyMs{-1};
 	uint16_t port{};
 	std::mutex mtx;
 	std::string status;
@@ -934,7 +937,7 @@ static std::pair<uint32_t, uint64_t> romFingerprint(const std::string &path)
 	return {crc, total};
 }
 
-enum : uint8_t { MSG_CHAT = 0x11 };
+enum : uint8_t { MSG_CHAT = 0x11, MSG_PING = 0x12, MSG_PONG = 0x13 };
 
 static bool sendFrame(int fd, uint8_t type, const std::string &payload)
 {
@@ -970,6 +973,7 @@ static void sendChatText(const std::string &text)
 
 static void lanIoLoop(int fd, LanRoom &room)
 {
+	auto lastPing = std::chrono::steady_clock::now();
 	while(room.connFd.load() == fd)
 	{
 		pollfd pfd{fd, POLLIN, 0};
@@ -977,13 +981,50 @@ static void lanIoLoop(int fd, LanRoom &room)
 		if(rc < 0)
 			break;
 		if(rc == 0)
+		{
+			// 空闲时也维持测速
+			auto now = std::chrono::steady_clock::now();
+			if(now - lastPing > std::chrono::seconds{2})
+			{
+				uint32_t stamp = (uint32_t)duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
+				std::string payload(reinterpret_cast<const char*>(&stamp), sizeof stamp);
+				std::scoped_lock lock{room.sendMtx};
+				sendFrame(fd, MSG_PING, payload);
+				lastPing = now;
+			}
 			continue;
+		}
 		uint8_t type{};
 		std::string payload;
 		if(!recvFrame(fd, type, payload, 2000))
 			break;
 		if(type == MSG_CHAT)
+		{
 			room.pushChat("peer: " + payload);
+		}
+		else if(type == MSG_PING)
+		{
+			std::scoped_lock lock{room.sendMtx};
+			sendFrame(fd, MSG_PONG, payload);
+		}
+		else if(type == MSG_PONG && payload.size() == sizeof(uint32_t))
+		{
+			uint32_t stamp{};
+			std::memcpy(&stamp, payload.data(), sizeof stamp);
+			auto now = (uint32_t)duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+			int rtt = (int)(now - stamp);
+			if(rtt >= 0 && rtt < 60000)
+				room.latencyMs.store(rtt);
+		}
+		auto now = std::chrono::steady_clock::now();
+		if(now - lastPing > std::chrono::seconds{2})
+		{
+			uint32_t stamp = (uint32_t)duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
+			std::string payload2(reinterpret_cast<const char*>(&stamp), sizeof stamp);
+			std::scoped_lock lock{room.sendMtx};
+			sendFrame(fd, MSG_PING, payload2);
+			lastPing = now;
+		}
 	}
 	::close(fd);
 	room.connFd.store(-1);
@@ -1063,7 +1104,6 @@ private:
 	// ---------- 聊天发送 ----------
 	void sendChat(std::string text)
 	{
-		auto &room = lanRoom();
 		int fd = room.connFd.load();
 		if(fd < 0)
 		{
@@ -1086,8 +1126,6 @@ private:
 	// ---------- 房主：对局域网开放 ----------
 	void startLanHost()
 	{
-		auto &room = lanRoom();
-		if(room.hosting)
 		{
 			app().postMessage(4, false, std::format("LAN room already open on {}", room.port));
 			return;
@@ -1185,7 +1223,6 @@ private:
 
 	void connectToLanRoom(std::string ip, uint16_t port)
 	{
-		auto &room = lanRoom();
 		room.setClientStatus(std::format("connecting to {}:{}", ip, port));
 		app().postMessage(4, false, std::format("Connecting to {}:{}", ip, port));
 		if(room.worker.joinable())
@@ -1293,7 +1330,17 @@ public:
 			if(msg.size())
 				sendChatText(std::string{msg});
 		});
-		item.emplace_back(&close);
+		app().viewController().setChatPlayersProvider([]()
+		{
+			auto &room = lanRoom();
+			int lat = room.latencyMs.load();
+			auto latStr = lat < 0 ? std::string{"--"} : std::format("{}ms", lat);
+			if(room.hosting)
+				return std::format("Players\n1P (you)\n2P (peer) {}", latStr);
+			if(room.connFd.load() >= 0)
+				return std::format("Players\n1P (host)\n2P (you) {}", latStr);
+			return std::string{"Players\n1P  --\n2P  --"};
+		});
 		item.emplace_back(&close);
 	}
 
@@ -1307,16 +1354,6 @@ public:
 		hostOnLan.compile(hostStatus.empty() ? std::string{"Host on LAN"} : std::format("Host on LAN ({})", hostStatus));
 		auto clientStatus = lanRoom().getClientStatus();
 		joinRoom.compile(clientStatus.empty() ? std::string{"Join Room"} : std::format("Join Room ({})", clientStatus));
-		// 玩家列表
-		auto &room = lanRoom();
-		if(room.hosting)
-			app().viewController().setChatPlayers("Players\n1P (you)\n2P (peer)");
-		else if(room.connFd.load() >= 0)
-			app().viewController().setChatPlayers("Players\n1P (host)\n2P (you)");
-		else
-			app().viewController().setChatPlayers("Players\n1P  --\n2P  --");
-		// 把收到的聊天送进游戏内叠层
-		// 把收到的聊天送进游戏内叠层
 		std::string msg;
 		while(lanRoom().popChat(msg))
 			app().viewController().pushChatMessage(msg);
