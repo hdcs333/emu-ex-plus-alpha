@@ -1104,6 +1104,7 @@ private:
 	// ---------- 聊天发送 ----------
 	void sendChat(std::string text)
 	{
+		auto &room = lanRoom();
 		int fd = room.connFd.load();
 		if(fd < 0)
 		{
@@ -1126,6 +1127,7 @@ private:
 	// ---------- 房主：对局域网开放 ----------
 	void startLanHost()
 	{
+		auto &room = lanRoom();
 		{
 			app().postMessage(4, false, std::format("LAN room already open on {}", room.port));
 			return;
@@ -1223,6 +1225,7 @@ private:
 
 	void connectToLanRoom(std::string ip, uint16_t port)
 	{
+		auto &room = lanRoom();
 		room.setClientStatus(std::format("connecting to {}:{}", ip, port));
 		app().postMessage(4, false, std::format("Connecting to {}:{}", ip, port));
 		if(room.worker.joinable())
