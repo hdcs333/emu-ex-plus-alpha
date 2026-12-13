@@ -20,6 +20,7 @@
 #include <imagine/input/TextField.hh>
 #include <emuframework/MainMenuView.hh>
 #include "../WindowData.hh"
+#include <fstream>
 import imagine;
 
 namespace EmuEx
@@ -28,6 +29,14 @@ namespace EmuEx
 using namespace IG;
 
 constexpr SystemLogger log{"EmuViewController"};
+
+// 临时调试日志：写到 sdcard 上，方便手机端直接读（logcat 拿不到）
+static void chatDbg(const char *msg)
+{
+	std::ofstream f{"/sdcard/Exagear/nes.emu/chat_debug.log", std::ios::app};
+	if(f)
+		f << msg << "\n";
+}
 
 EmuViewController::EmuViewController(ViewAttachParams viewAttach,
 	VController &vCtrl, EmuVideoLayer &videoLayer, EmuSystem &sys):
@@ -171,7 +180,10 @@ bool EmuViewController::inputEvent(const Input::Event& e)
 			if(chatBtnRect.overlaps(pos))
 			{
 				if(motionEv->state() == Input::Action::PUSHED)
+				{
+					chatDbg("tap on chat button");
 					toggleChatOverlay();
+				}
 				return true;
 			}
 			if(chatVisible)
@@ -379,6 +391,7 @@ void EmuViewController::prepareDraw()
 	chatBtnText.face()->precacheAlphaNum(emuView.renderer());
 	if(chatVisible)
 	{
+		chatDbg("prepareDraw: chat visible");
 		if(chatNeedsPrepare)
 			prepareChatOverlay();
 		updateChatOverlayTexts();
@@ -538,6 +551,7 @@ void EmuViewController::onHide()
 
 void EmuViewController::toggleChatOverlay()
 {
+	chatDbg("toggleChatOverlay enter");
 	chatVisible = !chatVisible;
 	if(chatVisible)
 	{
@@ -555,7 +569,7 @@ void EmuViewController::toggleChatOverlay()
 		chatField->cancel();
 		chatField.reset();
 	}
-	app().postMessage(chatVisible ? std::string{"chat: on"} : std::string{"chat: off"});
+	chatDbg(chatVisible ? "toggleChatOverlay -> visible" : "toggleChatOverlay -> hidden");
 	emuView.postDraw();
 }
 
@@ -635,9 +649,12 @@ void EmuViewController::drawChatOverlay(Gfx::RendererCommands &__restrict__ cmds
 	if(!chatVisible)
 		return;
 	using namespace Gfx;
-	if(chatNeedsPrepare)
-		prepareChatOverlay();
-	updateChatOverlayTexts();
+	static bool drewOnce{};
+	if(!drewOnce)
+	{
+		drewOnce = true;
+		chatDbg(chatNeedsPrepare ? "draw overlay (not prepared!)" : "draw overlay (prepared)");
+	}
 	cmds.set(BlendMode::ALPHA);
 	cmds.basicEffect().disableTexture(cmds);
 	auto fillRect = [&](WRect r, Color4F c)
@@ -702,6 +719,7 @@ void EmuViewController::openChatInputField()
 
 void EmuViewController::prepareChatOverlay()
 {
+	chatDbg("prepareChatOverlay");
 	// 排版只做纯数学；字形/纹理在渲染线程里生成
 	placeChatPanel();
 	auto prep = [&](Gfx::Text &t, std::string_view s)
