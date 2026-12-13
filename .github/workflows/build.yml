@@ -5,6 +5,10 @@ on: [push, workflow_dispatch]
 permissions:
   contents: write
 
+concurrency:
+  group: nesemu32-build
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -37,6 +41,17 @@ jobs:
           ~/.gradle/wrapper
         key: gradle-${{ hashFiles('imagine/make/gradle/app/build.gradle') }}
         restore-keys: gradle-
+
+    - name: Cache Imagine SDK + EmuFramework build
+      id: sdkcache
+      uses: actions/cache@v4
+      with:
+        path: |
+          imagine-sdk
+          imagine/build
+          EmuFramework/build
+        key: sdk-${{ hashFiles('EmuFramework/include/emuframework/**', 'EmuFramework/src/**', 'imagine/include/imagine/**', 'imagine/src/**') }}
+        restore-keys: sdk-
 
     - name: Cache NDK
       id: ndk
@@ -82,6 +97,7 @@ jobs:
         pkg-config --list-all 2>/dev/null | grep -E "libarchive|liblzma" || echo "WARN: libarchive/liblzma 没找到"
 
     - name: Build Imagine SDK (arm64)
+      if: steps.sdkcache.outputs.cache-hit != 'true'
       run: |
         set -o pipefail
         {
@@ -90,6 +106,7 @@ jobs:
         } 2>&1 | tee "$RUNNER_TEMP/imagine.log"
 
     - name: Build EmuFramework (arm64)
+      if: steps.sdkcache.outputs.cache-hit != 'true'
       run: |
         set -o pipefail
         {
