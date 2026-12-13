@@ -146,7 +146,7 @@ public:
 private:
 	bool chatVisible{};
 	Gfx::Text chatPlayersText, chatLogText, chatDraftText, chatSendText;
-	Gfx::IQuads chatQuads;
+	Gfx::IQuads chatQuad;
 	WRect chatPanelRect{}, chatPlayersRect{}, chatLogRect{}, chatInputRect{}, chatSendRect{};
 	std::array<std::string, 24> chatMsgs{};
 	unsigned chatMsgNext{};
@@ -161,7 +161,7 @@ private:
 	void placeChatPanel();
 	void placeChatButton();
 	void drawChatButton(Gfx::RendererCommands &cmds) const;
-	void drawChatOverlay(Gfx::RendererCommands &cmds) const;
+	void drawChatOverlay(Gfx::RendererCommands &cmds);
 	bool chatInputEvent(const Input::Event &e);
 	void updateChatLogText();
 	void openChatInputField();
