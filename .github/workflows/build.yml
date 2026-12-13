@@ -49,6 +49,7 @@ jobs:
         path: |
           imagine-sdk
           imagine/build
+          imagine/src/base/android/imagine-v9/build
           EmuFramework/build
         key: sdk-${{ hashFiles('EmuFramework/include/emuframework/**', 'EmuFramework/src/**', 'imagine/include/imagine/**', 'imagine/src/**') }}
         restore-keys: sdk-
@@ -86,6 +87,26 @@ jobs:
           echo "COMMIT_PREFIX=$(echo ${{ github.sha }} | cut -c1-8)"
         } >> "$GITHUB_ENV"
         echo "NDK: $(ls android-ndk | head -3)"
+
+    # SDK 缓存命中时不会跑 imagine/android.sh installLinks，
+    # 而缓存里的 imagine-sdk/android-java/imagine-v9.aar 是软链接，
+    # 指向未被缓存的 Gradle build 目录 → 变成断链，make 报
+    # "No rule to make target .../imagine-v9.aar"。这里补建为真实文件。
+    - name: Ensure Imagine AAR
+      run: |
+        aarDir=imagine/src/base/android/imagine-v9/build/outputs/aar
+        pick() { ls "$aarDir" 2>/dev/null | grep -E '^imagine-v9.*\.aar$' | head -1; }
+        aar=$(pick)
+        if [ -z "$aar" ]; then
+          echo "imagine-v9.aar 缺失（缓存未含 Gradle build 目录），重新生成…"
+          ( cd imagine && bash src/base/android/imagine-v9/gradlew --project-dir src/base/android/imagine-v9 assembleRelease )
+          aar=$(pick)
+        fi
+        [ -n "$aar" ] || { echo "imagine-v9.aar 生成失败"; exit 1; }
+        rm -f "$IMAGINE_SDK_PATH/android-java/imagine-v9.aar"
+        mkdir -p "$IMAGINE_SDK_PATH/android-java"
+        cp "$aarDir/$aar" "$IMAGINE_SDK_PATH/android-java/imagine-v9.aar"
+        ls -l "$IMAGINE_SDK_PATH/android-java"
 
     - name: Build bundle deps
       working-directory: imagine/bundle/all
