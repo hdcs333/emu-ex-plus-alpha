@@ -975,82 +975,6 @@ static void sendChatText(const std::string &text)
 	room.pushChat("Me: " + text);
 }
 
-// multiness 风格的聊天弹窗：imagine 内置 AlertView（居中深色对话框），不自己画 GL
-static std::string chatHistoryText()
-{
-	auto &room = lanRoom();
-	std::string out;
-	size_t n = room.history.size();
-	size_t start = n > 10 ? n - 10 : 0;
-	for(size_t i = start; i < n; i++)
-	{
-		out += room.history[i];
-		if(out.empty() || out.back() != '\n')
-			out += '\n';
-	}
-	if(out.empty())
-		out = "(no messages)";
-	return out;
-}
-
-class LanChatAlertView : public AlertView, public MainAppHelper
-{
-public:
-	LanChatAlertView(ViewAttachParams attach):
-		AlertView{attach, chatHistoryText(), 3}
-	{
-		item.emplace_back("Send Message...", attachParams(), [this](Input::Event e)
-		{
-			pushAndShowNewCollectTextInputView(attachParams(), e, "Message", "",
-				[this](CollectTextInputView &, const char *str) -> bool
-				{
-					if(str && *str)
-					{
-						sendChatText(str);
-						refreshLog();
-					}
-					return true;
-				});
-		});
-		item.emplace_back("Refresh", attachParams(), [this](Input::Event e)
-		{
-			refreshLog();
-		});
-		item.emplace_back("Close", attachParams(), [this](Input::Event e)
-		{
-			dismiss();
-		});
-	}
-
-	void onShow() override
-	{
-		AlertView::onShow();
-		// 聊天时不要因为键盘/失焦暂停游戏
-		savedPauseUnfocused = app().pauseUnfocused;
-		savedPauseForViews = app().pauseForViews;
-		app().pauseUnfocused = false;
-		app().pauseForViews = false;
-		refreshLog();
-	}
-
-	void onHide() override
-	{
-		app().pauseUnfocused = savedPauseUnfocused;
-		app().pauseForViews = savedPauseForViews;
-		AlertView::onHide();
-	}
-
-	void refreshLog()
-	{
-		setLabel(chatHistoryText());
-		place();
-	}
-
-private:
-	bool savedPauseUnfocused{true};
-	bool savedPauseForViews{true};
-};
-
 static void lanIoLoop(int fd, LanRoom &room)
 {
 	auto lastPing = std::chrono::steady_clock::now();
@@ -1360,14 +1284,6 @@ public:
 		{
 			if(msg.size())
 				sendChatText(std::string{msg});
-		});
-		// 信封按钮 → 打开 AlertView 聊天弹窗（框架内置对话框，不自己画）
-		app().viewController().setChatOpenHandler([appPtr = &app()]()
-		{
-			auto &vc = appPtr->viewController();
-			appPtr->showEmulation(); // 先关掉底下的菜单，只留游戏画面
-			auto e = vc.appContext().defaultInputEvent();
-			vc.pushAndShowOverEmulation(std::make_unique<LanChatAlertView>(vc.emuView.attachParams()), e);
 		});
 		// 聊天收件箱：开联机时每帧取（不依赖菜单）
 		app().viewController().setChatPumpHandler([](std::string &out)

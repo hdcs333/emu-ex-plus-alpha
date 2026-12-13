@@ -182,10 +182,7 @@ bool EmuViewController::inputEvent(const Input::Event& e)
 				if(motionEv->state() == Input::Action::PUSHED)
 				{
 					chatDbg("tap on chat button");
-					if(onChatOpen)
-						onChatOpen();
-					else
-						toggleChatOverlay();
+					toggleChatOverlay();
 				}
 				return true;
 			}
@@ -410,6 +407,19 @@ static Gfx::DrawAsyncMode drawAsyncMode(bool showingEmulation)
 
 bool EmuViewController::drawMainWindow(Window &win, WindowDrawParams params, Gfx::RendererTask &task)
 {
+	// 游戏画面路径下没人调用 prepareDraw()，字形/排版/纹理会被漏掉（表现就是只有背景灰框）。
+	// 这里在真正绘制之前补上（与 prepareDraw 同一线程、同一时机）。
+	if(showingEmulation)
+	{
+		if(chatVisible)
+		{
+			if(chatNeedsPrepare)
+				prepareChatOverlay();
+			updateChatOverlayTexts();
+		}
+		else if(uiOverEmu && viewStack.hasModalView())
+			viewStack.prepareDraw();
+	}
 	return task.draw(win, params, {.asyncMode = drawAsyncMode(app().systemTask.waitingForPresent())},
 		[this, isBlankFrame = std::exchange(drawBlankFrame, {})](Window &win, Gfx::RendererCommands &cmds)
 	{
@@ -566,11 +576,21 @@ void EmuViewController::toggleChatOverlay()
 		chatInputShown.clear();
 		chatPendingFrames = 0;
 		placeChatPanel(); // 纯坐标计算，顺手算好
+		// 聊天时不要因为键盘/失焦暂停游戏，退出时还原
+		savedPauseUnfocused = app().pauseUnfocused;
+		savedPauseForViews = app().pauseForViews;
+		app().pauseUnfocused = false;
+		app().pauseForViews = false;
 	}
-	else if(chatField)
+	else
 	{
-		chatField->cancel();
-		chatField.reset();
+		app().pauseUnfocused = savedPauseUnfocused;
+		app().pauseForViews = savedPauseForViews;
+		if(chatField)
+		{
+			chatField->cancel();
+			chatField.reset();
+		}
 	}
 	chatDbg(chatVisible ? "toggleChatOverlay -> visible" : "toggleChatOverlay -> hidden");
 	emuView.postDraw();
@@ -652,12 +672,6 @@ void EmuViewController::drawChatOverlay(Gfx::RendererCommands &__restrict__ cmds
 	if(!chatVisible)
 		return;
 	using namespace Gfx;
-	static bool drewOnce{};
-	if(!drewOnce)
-	{
-		drewOnce = true;
-		chatDbg(chatNeedsPrepare ? "draw overlay (not prepared!)" : "draw overlay (prepared)");
-	}
 	cmds.set(BlendMode::ALPHA);
 	cmds.basicEffect().disableTexture(cmds);
 	auto fillRect = [&](WRect r, Color4F c)
