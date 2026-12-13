@@ -955,6 +955,19 @@ static bool recvFrame(int fd, uint8_t &type, std::string &payload, int timeoutMs
 	return !len || readAll(fd, payload.data(), len, timeoutMs);
 }
 
+static void sendChatText(const std::string &text)
+{
+	auto &room = lanRoom();
+	int fd = room.connFd.load();
+	if(fd < 0)
+		return;
+	{
+		std::scoped_lock lock{room.sendMtx};
+		sendFrame(fd, MSG_CHAT, text);
+	}
+	room.pushChat("me: " + text);
+}
+
 static void lanIoLoop(int fd, LanRoom &room)
 {
 	while(room.connFd.load() == fd)
@@ -1274,6 +1287,13 @@ public:
 		item.emplace_back(&joinRoom);
 		item.emplace_back(&chatItem);
 		item.emplace_back(&chatOverlayItem);
+		// 聊天面板的发送回调（走网络，不依赖本视图对象）
+		app().viewController().setChatSendHandler([](std::string_view msg)
+		{
+			if(msg.size())
+				sendChatText(std::string{msg});
+		});
+		item.emplace_back(&close);
 		item.emplace_back(&close);
 	}
 
@@ -1287,6 +1307,15 @@ public:
 		hostOnLan.compile(hostStatus.empty() ? std::string{"Host on LAN"} : std::format("Host on LAN ({})", hostStatus));
 		auto clientStatus = lanRoom().getClientStatus();
 		joinRoom.compile(clientStatus.empty() ? std::string{"Join Room"} : std::format("Join Room ({})", clientStatus));
+		// 玩家列表
+		auto &room = lanRoom();
+		if(room.hosting)
+			app().viewController().setChatPlayers("Players\n1P (you)\n2P (peer)");
+		else if(room.connFd.load() >= 0)
+			app().viewController().setChatPlayers("Players\n1P (host)\n2P (you)");
+		else
+			app().viewController().setChatPlayers("Players\n1P  --\n2P  --");
+		// 把收到的聊天送进游戏内叠层
 		// 把收到的聊天送进游戏内叠层
 		std::string msg;
 		while(lanRoom().popChat(msg))
