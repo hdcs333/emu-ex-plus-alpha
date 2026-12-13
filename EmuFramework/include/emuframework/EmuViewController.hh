@@ -26,6 +26,9 @@
 #include <array>
 #include <string>
 #include <string_view>
+#include <functional>
+#include <memory>
+#include <algorithm>
 #endif
 
 namespace IG
@@ -112,10 +115,12 @@ public:
 	void moveEmuViewToWindow(Window &win);
 	View &top() const { return viewStack.top(); }
 
-	// ---- 聊天叠层（画在游戏画面之上，不暂停游戏） ----
+	// ---- 游戏内聊天面板（画在游戏画面之上，不暂停游戏） ----
 	void toggleChatOverlay();
 	void pushChatMessage(std::string_view str);
 	bool isChatOverlayVisible() const { return chatVisible; }
+	void setChatSendHandler(std::function<void(std::string_view)> func) { onChatSend = std::move(func); }
+	void setChatPlayers(std::string text) { chatPlayers = std::move(text); }
 
 public:
 	EmuView emuView;
@@ -136,18 +141,25 @@ public:
 
 private:
 	bool chatVisible{};
-	Gfx::Text chatText;
-	Gfx::IQuads chatBg;
-	WRect chatPanelRect{};
-	std::array<std::string, 8> chatMsgs{};
+	Gfx::Text chatPlayersText, chatLogText, chatDraftText, chatSendText;
+	Gfx::IQuads chatQuads;
+	WRect chatPanelRect{}, chatPlayersRect{}, chatLogRect{}, chatInputRect{}, chatSendRect{};
+	std::array<std::string, 24> chatMsgs{};
 	unsigned chatMsgNext{};
-	void refreshChatText();
-	void placeChatButton();
-	void drawChatButton(Gfx::RendererCommands &cmds) const;
-	void drawChatOverlay(Gfx::RendererCommands &cmds) const;
+	std::string chatDraft;
+	std::string chatPlayers;
+	std::function<void(std::string_view)> onChatSend;
+	std::unique_ptr<Input::TextField> chatField;
 	Gfx::Text chatBtnText;
 	Gfx::IQuads chatBtnBg;
 	WRect chatBtnRect{};
+	void placeChatPanel();
+	void placeChatButton();
+	void drawChatButton(Gfx::RendererCommands &cmds) const;
+	void drawChatOverlay(Gfx::RendererCommands &cmds) const;
+	bool chatInputEvent(const Input::Event &e);
+	void updateChatLogText();
+	void openChatInputField();
 };
 
 }
