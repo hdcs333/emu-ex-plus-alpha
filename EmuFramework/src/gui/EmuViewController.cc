@@ -170,7 +170,7 @@ bool EmuViewController::inputEvent(const Input::Event& e)
 				{
 					if(chatViewFactory)
 					{
-						auto v = chatViewFactory(attachParams());
+						auto v = chatViewFactory(emuView.attachParams());
 						if(v)
 							pushAndShowModal(std::move(v), e, false);
 					}
@@ -228,6 +228,7 @@ void EmuViewController::moveEmuViewToWindow(Window &win)
 	winData.applyViewRect(emuView);
 	if(win == appContext().mainWindow())
 		emuView.setLayoutInputView(&inputView);
+	else
 		emuView.setLayoutInputView(nullptr);
 }
 
@@ -612,6 +613,7 @@ void EmuViewController::placeChatPanel()
 	int closeW = (int)std::max<int>(28, chatBtnRect.size().x);
 	if(chatBtnRect.size().x > 0)
 		chatCloseRect = {{chatBtnRect.x - closeW - 8, chatBtnRect.y}, {closeW, (int)chatBtnRect.size().y}};
+	else
 		chatCloseRect = {{x + w - closeW - pad, y + pad}, {closeW, closeW}};
 }
 
