@@ -975,6 +975,57 @@ static void sendChatText(const std::string &text)
 	room.pushChat("Me: " + text);
 }
 
+// multiness 风格的聊天弹窗：imagine 内置 AlertView（居中深色对话框），不自己画 GL
+static std::string chatHistoryText()
+{
+	auto &room = lanRoom();
+	std::string out;
+	size_t n = room.history.size();
+	size_t start = n > 10 ? n - 10 : 0;
+	for(size_t i = start; i < n; i++)
+	{
+		out += room.history[i];
+		if(out.empty() || out.back() != '\n')
+			out += '\n';
+	}
+	if(out.empty())
+		out = "(no messages)";
+	return out;
+}
+
+class LanChatAlertView : public AlertView
+{
+public:
+	LanChatAlertView(ViewAttachParams attach):
+		AlertView{attach, chatHistoryText(), 3}
+	{
+		item.emplace_back("Send Message...", attachParams(), [this](Input::Event e)
+		{
+			pushAndShowNewCollectTextInputView(attachParams(), e, "Message", "",
+				[](CollectTextInputView &, const char *str) -> bool
+				{
+					if(str && *str)
+						sendChatText(str);
+					return true;
+				});
+		});
+		item.emplace_back("Refresh", attachParams(), [this](Input::Event e)
+		{
+			refreshLog();
+		});
+		item.emplace_back("Close", attachParams(), [this](Input::Event e)
+		{
+			dismiss();
+		});
+	}
+
+	void refreshLog()
+	{
+		setLabel(chatHistoryText());
+		place();
+	}
+};
+
 static void lanIoLoop(int fd, LanRoom &room)
 {
 	auto lastPing = std::chrono::steady_clock::now();
@@ -1296,7 +1347,14 @@ public:
 			if(msg.size())
 				sendChatText(std::string{msg});
 		});
-		// 游戏内叠层每帧从网络收件箱取消息（不打开菜单也能实时显示）
+		// 信封按钮 → 打开 AlertView 聊天弹窗（框架内置对话框，不自己画）
+		app().viewController().setChatOpenHandler([appPtr = &app()]()
+		{
+			auto &vc = appPtr->viewController();
+			auto e = vc.appContext().defaultInputEvent();
+			vc.pushAndShowOverEmulation(std::make_unique<LanChatAlertView>(vc.emuView.attachParams()), e);
+		});
+		// 聊天收件箱：开联机时每帧取（不依赖菜单）
 		app().viewController().setChatPumpHandler([](std::string &out)
 		{
 			return lanRoom().popChat(out);

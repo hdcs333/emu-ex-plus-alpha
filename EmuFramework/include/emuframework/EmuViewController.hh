@@ -124,6 +124,7 @@ public:
 	bool isChatOverlayVisible() const { return chatVisible; }
 	void setChatSendHandler(std::function<void(std::string_view)> func) { onChatSend = std::move(func); }
 	void setChatPumpHandler(std::function<bool(std::string&)> func) { onChatPump = std::move(func); }
+	void setChatOpenHandler(std::function<void()> func) { onChatOpen = std::move(func); }
 	void pushAndShowOverEmulation(std::unique_ptr<View> v, const Input::Event &e);
 	bool isUiOverEmulation() const { return uiOverEmu; }
 
@@ -164,6 +165,7 @@ private:
 	bool chatInputDirty{};
 	std::function<void(std::string_view)> onChatSend;
 	std::function<bool(std::string&)> onChatPump;
+	std::function<void()> onChatOpen;
 	bool uiOverEmu{};
 	std::unique_ptr<Input::TextField> chatField;
 	Gfx::Text chatBtnText;

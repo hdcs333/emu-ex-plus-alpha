@@ -182,7 +182,10 @@ bool EmuViewController::inputEvent(const Input::Event& e)
 				if(motionEv->state() == Input::Action::PUSHED)
 				{
 					chatDbg("tap on chat button");
-					toggleChatOverlay();
+					if(onChatOpen)
+						onChatOpen();
+					else
+						toggleChatOverlay();
 				}
 				return true;
 			}
