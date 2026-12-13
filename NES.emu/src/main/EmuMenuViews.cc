@@ -1066,7 +1066,7 @@ private:
 LanChatView::LanChatView(ViewAttachParams attach):
 	TableView{"LAN Chat", attach, items},
 	playersItem{chatPlayersLine(), attachParams(), [](Input::Event){}},
-	sendItem{"Send Message...", attachParams(), [this](Input::Event e)
+	sendItem{"Type Message...", attachParams(), [this](Input::Event e)
 	{
 		pushAndShowNewCollectTextInputView(attachParams(), e, "Message", "",
 			[](CollectTextInputView &, const char *str) -> bool
@@ -1088,16 +1088,16 @@ void LanChatView::refresh()
 	auto &room = lanRoom();
 	unsigned shown = std::min<unsigned>(room.history.size(), MSG_LINES);
 	unsigned first = room.history.size() - shown;
-	items[0] = &playersItem;
+	items[0] = &sendItem;
+	items[1] = &playersItem;
 	for(unsigned i = 0; i < MSG_LINES; i++)
 	{
 		if(i < shown)
 			msgItem[i].compile(room.history[first + i]);
 		else
 			msgItem[i].compile("");
-		items[1 + i] = &msgItem[i];
+		items[2 + i] = &msgItem[i];
 	}
-	items[MSG_LINES + 1] = &sendItem;
 	items[MSG_LINES + 2] = &closeItem;
 }
 
