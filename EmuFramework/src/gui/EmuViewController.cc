@@ -219,7 +219,6 @@ void EmuViewController::moveEmuViewToWindow(Window &win)
 	winData.applyViewRect(emuView);
 	if(win == appContext().mainWindow())
 		emuView.setLayoutInputView(&inputView);
-	else
 		emuView.setLayoutInputView(nullptr);
 }
 
@@ -604,7 +603,6 @@ void EmuViewController::placeChatPanel()
 	int closeW = (int)std::max<int>(28, chatBtnRect.size().x);
 	if(chatBtnRect.size().x > 0)
 		chatCloseRect = {{chatBtnRect.x - closeW - 8, chatBtnRect.y}, {closeW, (int)chatBtnRect.size().y}};
-	else
 		chatCloseRect = {{x + w - closeW - pad, y + pad}, {closeW, closeW}};
 }
 
@@ -628,9 +626,15 @@ void EmuViewController::drawChatOverlay(Gfx::RendererCommands &__restrict__ cmds
 	if(chatInputText.isVisible())
 		chatInputText.draw(cmds, {chatInputRect.x + 16, chatInputRect.y + 8 + chatInputText.fullHeight() / 2}, LC2DO, ColorName::WHITE);
 	if(chatSendText.isVisible())
-		chatSendText.draw(cmds, chatSendRect.pos(C2DO), C2DO, ColorName::WHITE);
+	{
+		int tx = chatSendRect.x + (int(chatSendRect.size().x) - chatSendText.pixelSize().x) / 2;
+		chatSendText.draw(cmds, {tx, chatSendRect.y + 8 + chatSendText.fullHeight() / 2}, LC2DO, ColorName::WHITE);
+	}
 	if(chatCloseText.isVisible())
-		chatCloseText.draw(cmds, chatCloseRect.pos(C2DO), C2DO, ColorName::WHITE);
+	{
+		int tx = chatCloseRect.x + (int(chatCloseRect.size().x) - chatCloseText.pixelSize().x) / 2;
+		chatCloseText.draw(cmds, {tx, chatCloseRect.y + chatCloseText.fullHeight() / 2}, LC2DO, ColorName::WHITE);
+	}
 }
 
 
