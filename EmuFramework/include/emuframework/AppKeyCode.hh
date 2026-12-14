@@ -50,6 +50,7 @@ enum class AppKeyCode : KeyCode
 	hardReset,
 	resetMenu,
 	closeContent,
+	chat,
 };
 
 inline constexpr struct AppKeys
@@ -73,7 +74,8 @@ inline constexpr struct AppKeys
 	softReset = KeyInfo::appKey(AppKeyCode::softReset),
 	hardReset = KeyInfo::appKey(AppKeyCode::hardReset),
 	resetMenu = KeyInfo::appKey(AppKeyCode::resetMenu),
-	exitApp = KeyInfo::appKey(AppKeyCode::exitApp);
+	exitApp = KeyInfo::appKey(AppKeyCode::exitApp),
+	chat = KeyInfo::appKey(AppKeyCode::chat);
 
 	constexpr const KeyInfo *data() const { return &openMenu; }
 	static constexpr size_t size() { return sizeof(AppKeys) / sizeof(KeyInfo); }
@@ -111,7 +113,7 @@ inline constexpr std::array genericKeyboardAppKeyCodeMap
 	KeyMapping{appKeys.openMenu, Input::Keycode::BACK_KEY},
 };
 
-inline constexpr std::array rightUIKeys{appKeys.openMenu};
+inline constexpr std::array rightUIKeys{appKeys.chat, appKeys.openMenu};
 inline constexpr std::array leftUIKeys{appKeys.toggleFastForward, appKeys.rewind};
 
 inline constexpr InputComponentDesc rightUIComponents{"Open Menu", rightUIKeys, InputComponent::ui, RT2DO};

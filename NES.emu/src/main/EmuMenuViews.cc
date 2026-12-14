@@ -975,6 +975,70 @@ static void sendChatText(const std::string &text)
 	room.pushChat("Me: " + text);
 }
 
+// ---------- 聊天界面：全部用框架原生视图（AlertView / TextTableView / CollectTextInputView） ----------
+static std::string chatHistoryText()
+{
+	auto &room = lanRoom();
+	std::string out;
+	size_t n = room.history.size();
+	size_t start = n > 10 ? n - 10 : 0;
+	for(size_t i = start; i < n; i++)
+	{
+		out += room.history[i];
+		if(out.empty() || out.back() != '\n')
+			out += '\n';
+	}
+	if(out.empty())
+		out = "(no messages)";
+	return out;
+}
+
+class LanChatLogView : public TextTableView
+{
+public:
+	LanChatLogView(ViewAttachParams attach):
+		TextTableView{"Chat History", attach, 8}
+	{
+		auto &room = lanRoom();
+		size_t n = room.history.size();
+		size_t start = n > 200 ? n - 200 : 0;
+		for(size_t i = start; i < n; i++)
+			appendItem(room.history[i], [](Input::Event){});
+		if(!n)
+			appendItem("(no messages)", [](Input::Event){});
+	}
+};
+
+class LanChatAlertView : public AlertView
+{
+public:
+	LanChatAlertView(ViewAttachParams attach):
+		AlertView{attach, chatHistoryText(), 3}
+	{
+		item.emplace_back("Send Message...", attachParams(), [](View &v, Input::Event e)
+		{
+			auto attach = v.attachParams();
+			pushAndShowNewCollectTextInputView(attach, e, "Message", "",
+				[attach](CollectTextInputView &, const char *str) -> bool
+				{
+					if(str && *str)
+					{
+						sendChatText(str);
+						// 发送完重新打开聊天弹窗，显示新消息
+						attach.appContext().applicationAs<EmuApp>().pushAndShowModalView(
+							std::make_unique<LanChatAlertView>(attach));
+					}
+					return true;
+				});
+		});
+		item.emplace_back("Chat History", attachParams(), [](View &v, Input::Event e)
+		{
+			v.pushAndShow(std::make_unique<LanChatLogView>(v.attachParams()), e);
+		});
+		item.emplace_back("Close", attachParams(), [](Input::Event){});
+	}
+};
+
 static void lanIoLoop(int fd, LanRoom &room)
 {
 	auto lastPing = std::chrono::steady_clock::now();
@@ -1180,6 +1244,8 @@ private:
 	void connectToLanRoom(std::string ip, uint16_t port)
 	{
 		auto &room = lanRoom();
+		app().pauseUnfocused = false; // 进入多人游戏：不因失焦暂停
+		app().pauseForViews = false;  // 联机期间打开界面也不暂停
 		room.setClientStatus(std::format("connecting to {}:{}", ip, port));
 		app().postMessage(4, false, std::format("Connecting to {}:{}", ip, port));
 		if(room.worker.joinable())
@@ -1279,16 +1345,10 @@ public:
 		item.emplace_back(&resetSessionOptions);
 		item.emplace_back(&hostOnLan);
 		item.emplace_back(&joinRoom);
-		// 聊天面板的发送回调（走网络，不依赖本视图对象）
-		app().viewController().setChatSendHandler([](std::string_view msg)
+		// 聊天按钮 → 原生居中弹窗（AlertView）
+		app().viewController().setChatOpenHandler([appPtr = &app()]()
 		{
-			if(msg.size())
-				sendChatText(std::string{msg});
-		});
-		// 聊天收件箱：开联机时每帧取（不依赖菜单）
-		app().viewController().setChatPumpHandler([](std::string &out)
-		{
-			return lanRoom().popChat(out);
+			appPtr->pushAndShowModalView(std::make_unique<LanChatAlertView>(appPtr->attachParams()));
 		});
 		item.emplace_back(&close);
 	}

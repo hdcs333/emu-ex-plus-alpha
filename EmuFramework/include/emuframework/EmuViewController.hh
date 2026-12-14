@@ -118,12 +118,9 @@ public:
 	void moveEmuViewToWindow(Window &win);
 	View &top() const { return viewStack.top(); }
 
-	// ---- 游戏内聊天面板（画在游戏画面之上，不暂停游戏） ----
-	void toggleChatOverlay();
-	void pushChatMessage(std::string_view str);
-	bool isChatOverlayVisible() const { return chatVisible; }
-	void setChatSendHandler(std::function<void(std::string_view)> func) { onChatSend = std::move(func); }
-	void setChatPumpHandler(std::function<bool(std::string&)> func) { onChatPump = std::move(func); }
+	// ---- 聊天（界面由应用层的原生弹窗实现，这里只提供打开回调） ----
+	void setChatOpenHandler(std::function<void()> func) { onChatOpen = std::move(func); }
+	void openChat();
 	void pushAndShowOverEmulation(std::unique_ptr<View> v, const Input::Event &e);
 	bool isUiOverEmulation() const { return uiOverEmu; }
 
@@ -145,41 +142,8 @@ public:
 	EmuVideoLayer &videoLayer() const;
 
 private:
-	bool chatVisible{};
-	Gfx::Text chatLogText, chatSendText, chatInputText, chatPendingText, chatCloseText;
-	Gfx::IQuads chatBgQuad;
-	WRect chatPanelRect{}, chatLogRect{}, chatInputRect{}, chatSendRect{}, chatPendingRect{}, chatCloseRect{};
-	std::array<std::string, 24> chatMsgs{};
-	unsigned chatMsgNext{};
-	std::string chatDraft;
-	std::string chatInputShown;
-	int chatScroll{};
-	int chatDragStartY{};
-	int chatDragStartScroll{};
-	int chatPendingFrames{};
-	bool savedPauseUnfocused{true};
-	bool savedPauseForViews{true};
-	int chatBorderW{};
-	int chatPadW{};
-	bool chatNeedsPrepare{};
-	bool chatLogDirty{};
-	bool chatInputDirty{};
-	std::function<void(std::string_view)> onChatSend;
-	std::function<bool(std::string&)> onChatPump;
+	std::function<void()> onChatOpen;
 	bool uiOverEmu{};
-	std::unique_ptr<Input::TextField> chatField;
-	Gfx::Text chatBtnText;
-	Gfx::IQuads chatBtnBg;
-	WRect chatBtnRect{};
-	void placeChatPanel();
-	void placeChatButton();
-	void drawChatButton(Gfx::RendererCommands &cmds) const;
-	void drawChatOverlay(Gfx::RendererCommands &cmds);
-	bool chatInputEvent(const Input::Event &e);
-	void updateChatLogText();
-	void prepareChatOverlay();
-	void updateChatOverlayTexts();
-	void openChatInputField();
 };
 
 }

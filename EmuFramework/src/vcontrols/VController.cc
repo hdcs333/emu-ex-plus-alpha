@@ -73,6 +73,12 @@ static void updateTexture(const EmuApp &app, VControllerElement &e, Gfx::Rendere
 		{
 			for(auto &btn : grp.buttons)
 			{
+				// Chat 按钮不画图标，由 draw() 画半透明底 + "Chat" 文字
+				if(btn.key.codes[0] && AppKeyCode(btn.key.codes[0]) == AppKeyCode::chat)
+				{
+					btn.setImage(Gfx::TextureSpan{}, 1);
+					continue;
+				}
 				btn.setImage([&]
 				{
 					using enum AppKeyCode;
@@ -97,9 +103,10 @@ static void updateTexture(const EmuApp &app, VControllerElement &e, Gfx::Rendere
 						case softReset:
 						case hardReset:
 						case resetMenu: return app.asset(AssetID::arrow);
+						case chat: return app.asset(AssetID::menu);
 					}
 					return app.asset(AssetID::more);
-				}());
+				}(), 1);
 			}
 			grp.setTask(task);
 		}
@@ -389,6 +396,33 @@ void VController::draw(Gfx::RendererCommands &__restrict__ cmds, bool showHidden
 		{
 			e.drawButtons(cmds, showHidden);
 		}
+		if(chatText && chatBtnBg)
+		{
+			for(auto &e : uiElements)
+			{
+				e.visit(overloaded
+				{
+					[&](VControllerUIButtonGroup &grp)
+					{
+						for(const auto &b : grp.buttons)
+						{
+							if(!b.enabled || !b.key.codes[0] || AppKeyCode(b.key.codes[0]) != AppKeyCode::chat)
+								continue;
+							auto r = b.bounds();
+							chatBtnBg->write(0, {.bounds = r.as<int16_t>()});
+							cmds.basicEffect().disableTexture(cmds);
+							cmds.setColor(Gfx::Color{0.f, 0.f, 0.f, .45f * alpha});
+							cmds.drawQuad(*chatBtnBg, 0);
+							cmds.basicEffect().enableAlphaTexture(cmds);
+							int tx = r.x + (int(r.size().x) - int(chatText->pixelSize().x)) / 2;
+							int ty = r.y + int(r.size().y) / 2;
+							chatText->draw(cmds, {tx, ty}, LC2DO, Gfx::Color{alpha});
+						}
+					},
+					[](auto &) {}
+				});
+			}
+		}
 	}
 }
 
@@ -619,6 +653,14 @@ static bool readVControllerElement(InputManager &mgr, MapIO &io, std::vector<VCo
 			io.read(config.layout.rowItems);
 			config.layout.origin = _2DOrigin::unpack(io.get<_2DOrigin::PackedType>());
 			readSizedData<uint8_t>(io, config.keys);
+			// 旧配置迁移：右侧菜单按钮组里补上 Chat 按钮
+			if(AppKeyCode(config.keys.empty() ? 0 : config.keys[0].codes[0]) != AppKeyCode::chat)
+			{
+				auto menuIt = std::ranges::find_if(config.keys, [](auto &k){ return AppKeyCode(k.codes[0]) == AppKeyCode::openMenu; });
+				auto hasChat = std::ranges::any_of(config.keys, [](auto &k){ return AppKeyCode(k.codes[0]) == AppKeyCode::chat; });
+				if(menuIt != config.keys.end() && !hasChat)
+					config.keys.insert(menuIt, appKeys.chat);
+			}
 			config.validate(mgr);
 			elems.emplace_back(std::in_place_type<VControllerUIButtonGroup>, std::move(config));
 		}
@@ -829,6 +871,12 @@ void VController::configure(Window &win, Gfx::Renderer &renderer, const Gfx::Gly
 	setWindow(win);
 	setRenderer(renderer);
 	setFace(face);
+	// “Chat” 按钮文字（一次性生成字形，不在绘制里做）
+	chatText = std::make_unique<Gfx::Text>(renderer.mainTask, &face);
+	chatText->resetString("Chat");
+	chatText->makeGlyphs();
+	chatText->compile();
+	chatBtnBg.reset(new Gfx::IQuads{renderer.mainTask, {.size = 1}});
 	fanQuadIdxs = {renderer.mainTask, {.size = 24}}; // for rendering DPads with FanQuads
 	{
 		auto indices = fanQuadIdxs.map();

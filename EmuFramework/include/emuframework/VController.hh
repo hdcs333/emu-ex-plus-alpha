@@ -24,6 +24,7 @@
 #include <imagine/input/DragTracker.hh>
 #include <imagine/gfx/Texture.hh>
 #include <imagine/gfx/Quads.hh>
+#include <imagine/gfx/GfxText.hh>
 #include <imagine/gfx/FanQuads.hh>
 #include <imagine/util/variant.hh>
 #endif
@@ -31,6 +32,7 @@
 #include <vector>
 #include <span>
 #include <optional>
+#include <memory>
 #endif
 
 #ifndef IG_USE_MODULE_IMAGINE
@@ -651,6 +653,8 @@ private:
 	const Window *win{};
 	const WindowData *winData{};
 	const Gfx::GlyphTextureSet *facePtr{};
+	std::unique_ptr<Gfx::Text> chatText; // “Chat” 文字（聊天按钮）
+	std::unique_ptr<Gfx::IQuads> chatBtnBg;
 	Gfx::IndexBuffer<uint8_t> fanQuadIdxs;
 	Gfx::TextureBinding gamepadTex, uiTex;
 	VControllerKeyboard kb;

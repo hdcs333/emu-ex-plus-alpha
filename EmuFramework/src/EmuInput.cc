@@ -84,6 +84,13 @@ bool InputManager::handleAppActionKeyInput(EmuApp& app, InputAction action, cons
 			app.showSystemActionsViewFromSystem(app.attachParams(), srcEvent);
 			return true;
 		}
+		case chat:
+		{
+			if(!isPushed)
+				break;
+			viewController.openChat();
+			return true;
+		}
 		case saveState:
 		{
 			if(!isPushed)
@@ -671,6 +678,7 @@ std::string_view toString(AppKeyCode code)
 		case AppKeyCode::softReset: return "Soft Reset";
 		case AppKeyCode::hardReset: return "Hard Reset";
 		case AppKeyCode::resetMenu: return "Open Reset Menu";
+		case AppKeyCode::chat: return "Chat";
 	};
 	return "";
 }
