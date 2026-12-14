@@ -993,7 +993,7 @@ static std::string chatHistoryText()
 	return out;
 }
 
-class LanChatLogView : public TextTableView
+class LanChatLogView : public TextTableView, public MainAppHelper
 {
 public:
 	LanChatLogView(ViewAttachParams attach):
@@ -1007,34 +1007,79 @@ public:
 		if(!n)
 			appendItem("(no messages)", [](Input::Event){});
 	}
+
+	bool inputEvent(const Input::Event &e, ViewInputEventParams p = {}) override
+	{
+		if(e.keyEvent() && e.keyEvent()->pushed(Input::DefaultKey::CANCEL))
+		{
+			// 关闭聊天记录后直接回到游戏
+			app().showEmulation();
+			dismiss();
+			return true;
+		}
+		return TextTableView::inputEvent(e, p);
+	}
 };
 
-class LanChatAlertView : public AlertView
+class LanChatAlertView;
+static LanChatAlertView *gChatAlert{};
+
+class LanChatAlertView : public AlertView, public MainAppHelper
 {
 public:
 	LanChatAlertView(ViewAttachParams attach):
 		AlertView{attach, chatHistoryText(), 3}
 	{
-		item.emplace_back("Send Message...", attachParams(), [](View &v, Input::Event e)
-		{
-			pushAndShowNewCollectTextInputView(v.attachParams(), e, "Message", "",
-				[](CollectTextInputView &view, const char *str) -> bool
-				{
-					if(str && *str)
+		item.emplace_back("Send Message...", attachParams(),
+			[](TextMenuItem &, View &v, Input::Event e) -> bool
+			{
+				pushAndShowNewCollectTextInputView(v.attachParams(), e, "Message", "",
+					[](CollectTextInputView &, const char *str) -> bool
 					{
-						sendChatText(str);
-						// 发送完重新打开聊天弹窗，显示新消息
-						view.applicationAs<EmuApp>().pushAndShowModalView(
-							std::make_unique<LanChatAlertView>(view.attachParams()));
-					}
-					return true;
-				});
-		});
+						if(str && *str)
+						{
+							sendChatText(str);
+							// 刷新当前弹窗的消息（发送后输入框自动关闭，回到弹窗）
+							if(gChatAlert)
+								gChatAlert->refreshLog();
+						}
+						return true;
+					});
+				return false; // 不自动关闭聊天弹窗
+			});
 		item.emplace_back("Chat History", attachParams(), [](View &v, Input::Event e)
 		{
 			v.pushAndShow(std::make_unique<LanChatLogView>(v.attachParams()), e);
 		});
-		item.emplace_back("Close", attachParams(), [](Input::Event){});
+		item.emplace_back("Close", attachParams(), [this](Input::Event)
+		{
+			app().showEmulation(); // 自动 dismiss 后回到游戏画面
+		});
+		gChatAlert = this;
+	}
+
+	~LanChatAlertView() override
+	{
+		if(gChatAlert == this)
+			gChatAlert = nullptr;
+	}
+
+	void refreshLog()
+	{
+		setLabel(chatHistoryText());
+		place();
+	}
+
+	bool inputEvent(const Input::Event &e, ViewInputEventParams p = {}) override
+	{
+		if(e.keyEvent() && e.keyEvent()->pushed(Input::DefaultKey::CANCEL))
+		{
+			// 按返回键关闭弹窗后直接回到游戏
+			app().showEmulation();
+			dismiss();
+			return true;
+		}
+		return AlertView::inputEvent(e, p);
 	}
 };
 
@@ -1100,6 +1145,16 @@ static void lanIoLoop(int fd, LanRoom &room)
 
 
 } // namespace
+
+// 开机就注册聊天按钮回调（不能等 System Actions 第一次创建，否则第一次点 Chat 没反应）
+void initLanChat(EmuApp &app)
+{
+	app.viewController().setChatOpenHandler([&app]()
+	{
+		app.pushAndShowModalView(std::make_unique<LanChatAlertView>(app.attachParams()));
+	});
+}
+
 // =======================================================
 class CustomSystemActionsView : public SystemActionsView
 {
@@ -1344,11 +1399,6 @@ public:
 		item.emplace_back(&resetSessionOptions);
 		item.emplace_back(&hostOnLan);
 		item.emplace_back(&joinRoom);
-		// 聊天按钮 → 原生居中弹窗（AlertView）
-		app().viewController().setChatOpenHandler([appPtr = &app()]()
-		{
-			appPtr->pushAndShowModalView(std::make_unique<LanChatAlertView>(appPtr->attachParams()));
-		});
 		item.emplace_back(&close);
 	}
 

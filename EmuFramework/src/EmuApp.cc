@@ -654,8 +654,12 @@ void EmuApp::startEmulation()
 		return;
 	videoLayer.setBrightnessScale(1.f);
 	frameTimingStats = {};
-	system().start(*this);
-	systemTask.start(emuWindow());
+	if(system().isPaused())
+	{
+		// 联机期间打开界面不暂停，此时模拟器仍在运行，跳过重复 start（否则死锁）
+		system().start(*this);
+		systemTask.start(emuWindow());
+	}
 	setCPUNeedsLowLatency(appContext(), true);
 	gameManager.setGameState({.mode = GameStateMode::GameplayInterruptible});
 }

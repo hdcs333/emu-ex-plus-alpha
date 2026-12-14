@@ -255,6 +255,8 @@ export using MainSystem = NesSystem;
 
 export extern "C++" class NesSystemHolder final: public NesSystem{};
 
+void initLanChat(EmuApp &app);
+
 class NesApp final: public EmuApp
 {
 public:
@@ -262,6 +264,7 @@ public:
 		EmuApp{initParams, ctx}, system_{ctx}
 	{
 		audio.setStereo(false);
+		initLanChat(*this); // 开机就注册聊天按钮回调
 	}
 
 	auto& system(this auto&& self) { return self.system_; }

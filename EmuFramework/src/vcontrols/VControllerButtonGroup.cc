@@ -16,6 +16,8 @@
 #include <emuframework/VController.hh>
 #include <emuframework/EmuInput.hh>
 #include <emuframework/InputManager.hh>
+#include <emuframework/AppKeyCode.hh>
+#include <type_traits>
 import imagine;
 
 namespace EmuEx
@@ -340,6 +342,17 @@ void BaseVControllerButtonGroup<Group>::updateSprites()
 		if(!b.enabled)
 			continue;
 		b.spriteIdx = g.enabledBtns++;
+		if constexpr(std::is_same_v<Group, VControllerUIButtonGroup>)
+		{
+			if(b.key.codes[0] && AppKeyCode(b.key.codes[0]) == AppKeyCode::chat)
+			{
+				// Chat 按钮不画图标材质（否则空纹理会把整张 ui.png 4x4 贴上去），
+				// 半透明底色和 "Chat" 文字由 VController::draw 绘制
+				Gfx::ILitTexQuad{{.bounds = WRect{{0, 0}, {0, 0}}, .color = Gfx::Color{}, .textureSpan = Gfx::TextureSpan{}}}
+					.write(quadsMap, b.spriteIdx);
+				continue;
+			}
+		}
 		if constexpr(requires {g.boundQuads;})
 			b.updateSprite(quadsMap, boundQuadsMap);
 		else
