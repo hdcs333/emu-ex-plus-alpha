@@ -295,12 +295,6 @@ void setRegion(int region, int defaultRegion, int detectedRegion)
 	}
 }
 
-void EmuApp::onMainWindowCreated(IG::ViewAttachParams, const IG::Input::Event &)
-{
-	// 每次启动 NES.emu 都把 "Pause if Unfocused" 设为 on
-	pauseUnfocused = true;
-}
-
 void NesSystem::loadContent(IO &io, EmuSystemCreateParams, OnLoadProgressDelegate)
 {
 	auto ioStream = new EmuFileIO(io);

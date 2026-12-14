@@ -298,6 +298,7 @@ static Screen *extraWindowScreen(ApplicationContext ctx)
 void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext ctx)
 {
 	loadConfigFile(ctx);
+	pauseUnfocused = true; // 每次启动强制 "Pause if Unfocused" = on
 	system().onOptionsLoaded();
 	loadSystemOptions();
 	updateLegacySavePathOnStoragePath(ctx, system());

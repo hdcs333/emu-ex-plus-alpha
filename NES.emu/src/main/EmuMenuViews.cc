@@ -1017,16 +1017,15 @@ public:
 	{
 		item.emplace_back("Send Message...", attachParams(), [](View &v, Input::Event e)
 		{
-			auto attach = v.attachParams();
-			pushAndShowNewCollectTextInputView(attach, e, "Message", "",
-				[attach](CollectTextInputView &, const char *str) -> bool
+			pushAndShowNewCollectTextInputView(v.attachParams(), e, "Message", "",
+				[](CollectTextInputView &view, const char *str) -> bool
 				{
 					if(str && *str)
 					{
 						sendChatText(str);
 						// 发送完重新打开聊天弹窗，显示新消息
-						attach.appContext().applicationAs<EmuApp>().pushAndShowModalView(
-							std::make_unique<LanChatAlertView>(attach));
+						view.applicationAs<EmuApp>().pushAndShowModalView(
+							std::make_unique<LanChatAlertView>(view.attachParams()));
 					}
 					return true;
 				});
@@ -1374,9 +1373,6 @@ public:
 		hostOnLan.compile(hostStatus.empty() ? std::string{"Host on LAN"} : std::format("Host on LAN ({})", hostStatus));
 		auto clientStatus = lanRoom().getClientStatus();
 		joinRoom.compile(clientStatus.empty() ? std::string{"Join Room"} : std::format("Join Room ({})", clientStatus));
-		std::string msg;
-		while(lanRoom().popChat(msg))
-			app().viewController().pushChatMessage(msg);
 	}
 };
 class CustomSystemOptionView : public SystemOptionView, public MainAppHelper
