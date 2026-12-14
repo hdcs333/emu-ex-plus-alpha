@@ -411,12 +411,12 @@ void VController::draw(Gfx::RendererCommands &__restrict__ cmds, bool showHidden
 							auto r = b.bounds();
 							chatBtnBg->write(0, {.bounds = r.as<int16_t>()});
 							cmds.basicEffect().disableTexture(cmds);
-							cmds.setColor(Gfx::Color{0.f, 0.f, 0.f, .45f * alpha});
+							cmds.setColor(Gfx::Color{0.f, 0.f, 0.f, .45f * alphaF});
 							cmds.drawQuad(*chatBtnBg, 0);
 							cmds.basicEffect().enableAlphaTexture(cmds);
 							int tx = r.x + (int(r.size().x) - int(chatText->pixelSize().x)) / 2;
 							int ty = r.y + int(r.size().y) / 2;
-							chatText->draw(cmds, {tx, ty}, LC2DO, Gfx::Color{alpha});
+							chatText->draw(cmds, {tx, ty}, LC2DO, Gfx::Color{alphaF});
 						}
 					},
 					[](auto &) {}
@@ -872,7 +872,7 @@ void VController::configure(Window &win, Gfx::Renderer &renderer, const Gfx::Gly
 	setRenderer(renderer);
 	setFace(face);
 	// “Chat” 按钮文字（一次性生成字形，不在绘制里做）
-	chatText = std::make_unique<Gfx::Text>(renderer.mainTask, &face);
+	chatText = std::make_unique<Gfx::Text>(renderer.mainTask, const_cast<Gfx::GlyphTextureSet*>(&face));
 	chatText->resetString("Chat");
 	chatText->makeGlyphs();
 	chatText->compile();
