@@ -346,9 +346,9 @@ void BaseVControllerButtonGroup<Group>::updateSprites()
 		{
 			if(b.key.codes[0] && AppKeyCode(b.key.codes[0]) == AppKeyCode::chat)
 			{
-				// Chat 按钮不画图标材质（否则空纹理会把整张 ui.png 4x4 贴上去），
+				// Chat 按钮不画图标材质（否则会把整张 ui.png 4x4 贴上去），
 				// 半透明底色和 "Chat" 文字由 VController::draw 绘制
-				Gfx::ILitTexQuad({.bounds = WRect{{0, 0}, {0, 0}}, .color = Gfx::Color{}, .textureSpan = Gfx::TextureSpan{}})
+				Gfx::ILitTexQuad({.bounds = b.bounds().as<int16_t>(), .color = Gfx::Color{}})
 					.write(quadsMap, b.spriteIdx);
 				continue;
 			}
