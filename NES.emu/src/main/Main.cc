@@ -25,6 +25,7 @@ module;
 #include <fceu/x6502.h>
 #include <fceu/palette.h>
 #include <fceu/state.h>
+#include "LanChat.hh" // initLanChat 为普通符号（定义在 EmuMenuViews.cc）
 #undef PS
 
 module system;
@@ -323,6 +324,8 @@ void NesSystem::loadContent(IO &io, EmuSystemCreateParams, OnLoadProgressDelegat
 	saveStateSize = stateMemFile.get_vec()->size();
 	// 打开（切换）游戏时恢复 Pause if Unfocused = on
 	EmuApp::get(appContext()).pauseUnfocused = true;
+	// 注册聊天按钮回调（此时主窗口/ViewController 已就绪；NesApp 构造时窗口还不存在会崩）
+	initLanChat(EmuApp::get(appContext()));
 }
 
 bool NesSystem::onVideoRenderFormatChange(EmuVideo &video, PixelFormat fmt)

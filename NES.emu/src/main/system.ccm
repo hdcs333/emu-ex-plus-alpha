@@ -18,7 +18,6 @@ module;
 #include <fceu/palette.h>
 #include <fceu/state.h>
 #include <fceu/cheat.h>
-#include "LanChat.hh" // 普通头文件：initLanChat 为普通符号，定义在 EmuMenuViews.cc
 
 export module system;
 import emuex;
@@ -263,7 +262,6 @@ public:
 		EmuApp{initParams, ctx}, system_{ctx}
 	{
 		audio.setStereo(false);
-		initLanChat(*this); // 开机就注册聊天按钮回调
 	}
 
 	auto& system(this auto&& self) { return self.system_; }
