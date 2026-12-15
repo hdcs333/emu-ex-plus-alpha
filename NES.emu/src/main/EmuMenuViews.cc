@@ -14,6 +14,7 @@
 	along with NES.emu.  If not, see <http://www.gnu.org/licenses/> */
 
 #include <emuframework/viewUtils.hh>
+#include "LanChat.hh"
 #include <fceu/driver.h>
 #include <fceu/fds.h>
 #include <fceu/sound.h>

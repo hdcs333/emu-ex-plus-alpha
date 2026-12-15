@@ -18,6 +18,7 @@ module;
 #include <fceu/palette.h>
 #include <fceu/state.h>
 #include <fceu/cheat.h>
+#include "LanChat.hh" // 普通头文件：initLanChat 为普通符号，定义在 EmuMenuViews.cc
 
 export module system;
 import emuex;
@@ -254,8 +255,6 @@ private:
 export using MainSystem = NesSystem;
 
 export extern "C++" class NesSystemHolder final: public NesSystem{};
-
-void initLanChat(EmuApp &app);
 
 class NesApp final: public EmuApp
 {
