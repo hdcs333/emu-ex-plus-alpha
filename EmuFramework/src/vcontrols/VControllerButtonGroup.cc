@@ -348,7 +348,7 @@ void BaseVControllerButtonGroup<Group>::updateSprites()
 			{
 				// Chat 按钮不画图标材质（否则会把整张 ui.png 4x4 贴上去），
 				// 半透明底色和 "Chat" 文字由 VController::draw 绘制
-				Gfx::ILitTexQuad({.bounds = b.bounds().as<int16_t>(), .color = Gfx::Color{}})
+				Gfx::ILitTexQuad({.bounds = b.bounds().template as<int16_t>(), .color = Gfx::Color{}})
 					.write(quadsMap, b.spriteIdx);
 				continue;
 			}
