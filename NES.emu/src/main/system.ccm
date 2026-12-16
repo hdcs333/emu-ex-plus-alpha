@@ -125,6 +125,7 @@ public:
 
 	size_t saveStateSize{};
 	uint32 padData{};
+	uint32 physicalPadData{}; // 物理按下状态（不过滤），每次事件后据此重算 padData
 	uint32 zapperData[3]{};
 	uint8_t fcExtData{};
 	bool usingZapper{};
