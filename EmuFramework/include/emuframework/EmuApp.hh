@@ -127,7 +127,6 @@ public:
 	void showEmulation();
 	void startEmulation();
 	void pauseEmulation();
-	bool pauseForViews{true}; // 联机时置 false：打开菜单/聊天也不暂停
 	void showUI(bool updateTopView = true);
 	void launchSystem(const Input::Event &);
 	static bool hasArchiveExtension(std::string_view name);

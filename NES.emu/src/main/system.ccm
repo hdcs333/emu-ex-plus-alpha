@@ -73,6 +73,7 @@ enum NesConfigKey
 	CFGKEY_PATCHES_PATH = 288, CFGKEY_PALETTE_PATH = 289,
 	CFGKEY_OVERCLOCKING = 290, CFGKEY_OVERCLOCK_EXTRA_LINES = 291,
 	CFGKEY_OVERCLOCK_VBLANK_MULTIPLIER = 292, CFGKEY_P2_START_AS_FC_MIC = 293,
+	CFGKEY_LR_ACTION = 294,
 };
 
 export constexpr int maxExtraLinesPerFrame{30000};
@@ -148,6 +149,11 @@ public:
 	}> fastForwardDuringFdsAccess;
 	bool fdsIsAccessing{};
 	Property<bool, CFGKEY_FOUR_SCORE> optionFourScore;
+	// L+R 同时按下时的处理：0=Allow L+R, 1=Disable L+R, 2=L+R -> L, 3=L+R -> R
+	Property<uint8_t, CFGKEY_LR_ACTION,
+	{
+		.defaultValue = 0
+	}> optionLRAction;
 	Property<ESI, CFGKEY_INPUT_PORT_1,
 	{
 		.defaultValue = SI_UNSET

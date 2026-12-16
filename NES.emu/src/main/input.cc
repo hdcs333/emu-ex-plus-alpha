@@ -121,6 +121,21 @@ void NesSystem::handleInputAction(EmuApp *app, InputAction a)
 			}
 		}
 		padData = setOrClearBits(padData, gpBits << playerInputShift(player), a.isPushed());
+		// L+R 过滤：事件一到达就修正，保证任何一帧都不会把 Left+Right 同时交给模拟器
+		if(optionLRAction)
+		{
+			constexpr uint32_t LR_MASK = 0x40u | 0x80u; // bit6=Left, bit7=Right
+			auto shift = playerInputShift(player);
+			if(((padData >> shift) & LR_MASK) == LR_MASK)
+			{
+				switch(optionLRAction)
+				{
+					case 1: padData &= ~(LR_MASK << shift); break; // Disable L+R：两个都释放
+					case 2: padData &= ~(0x80u << shift); break;   // L+R -> L：清 Right
+					case 3: padData &= ~(0x40u << shift); break;   // L+R -> R：清 Left
+				}
+			}
+		}
 	}
 }
 

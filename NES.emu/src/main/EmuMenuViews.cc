@@ -1226,7 +1226,6 @@ private:
 		room.port = port;
 		room.hosting = true;
 		room.setStatus(std::format("open on {}", roomAddressStr(port)));
-		app().pauseForViews = false; // 联机期间打开界面也不暂停
 		app().pauseUnfocused = false; // 联机期间不要因失焦暂停
 		app().postMessage(4, false, std::format("LAN room open\n{}", roomAddressStr(port)));
 		if(room.worker.joinable())
@@ -1300,7 +1299,6 @@ private:
 	{
 		auto &room = lanRoom();
 		app().pauseUnfocused = false; // 进入多人游戏：不因失焦暂停
-		app().pauseForViews = false;  // 联机期间打开界面也不暂停
 		room.setClientStatus(std::format("connecting to {}:{}", ip, port));
 		app().postMessage(4, false, std::format("Connecting to {}:{}", ip, port));
 		if(room.worker.joinable())
@@ -1408,16 +1406,9 @@ public:
 		SystemActionsView::onShow();
 		refreshFDSItem();
 		if(!lanRoom().hosting && lanRoom().connFd.load() < 0)
-		{
 			app().pauseUnfocused = true; // 未联机时恢复默认（失焦暂停）
-			app().pauseForViews = true;
-		}
 		else
-		{
-			// 联机期间打开界面不暂停，聊天/菜单都叠在模拟画面上
-			app().pauseUnfocused = false;
-			app().pauseForViews = false;
-		}
+			app().pauseUnfocused = false; // 联机期间失焦不暂停（弹键盘等）
 		if(lanRoom().hosting)
 			lanRoom().setStatus(std::format("open on {}", roomAddressStr(lanRoom().port)));
 		auto hostStatus = lanRoom().getStatus();
@@ -1440,11 +1431,29 @@ class CustomSystemOptionView : public SystemOptionView, public MainAppHelper
 		}
 	};
 
+	TextMenuItem lrActionItem[4]
+	{
+		{"Allow L+R",   attachParams(), {.id = 0}},
+		{"Disable L+R", attachParams(), {.id = 1}},
+		{"L+R -> L",    attachParams(), {.id = 2}},
+		{"L+R -> R",    attachParams(), {.id = 3}},
+	};
+	MultiChoiceMenuItem lrAction
+	{
+		"L+R Settings", attachParams(),
+		MenuId{system().optionLRAction},
+		lrActionItem,
+		{
+			.defaultItemOnSelect = [this](TextMenuItem &item) { system().optionLRAction = (uint8_t)item.id.val; }
+		},
+	};
+
 public:
 	CustomSystemOptionView(ViewAttachParams attach): SystemOptionView{attach, true}
 	{
 		loadStockItems();
 		item.emplace_back(&skipFdcAccess);
+		item.emplace_back(&lrAction);
 	}
 };
 
