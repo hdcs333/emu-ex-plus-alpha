@@ -654,11 +654,12 @@ void EmuApp::startEmulation()
 		return;
 	videoLayer.setBrightnessScale(1.f);
 	frameTimingStats = {};
-	if(!system().isStarted())
+	if(system().isPaused() || !system().isStarted())
 	{
-		// 首次进入或曾经暂停过才启动；联机期间打开界面不暂停时模拟器仍在运行，
-		// 跳过重复 start（否则死锁）。注意刚加载完内容的初始状态不是 PAUSED，
-		// 不能用 isPaused() 判断，否则首次进入会黑屏。
+		// 只有模拟器正在运行（ACTIVE，即联机时打开界面未暂停）才跳过 start；
+		// 其余情况都要 start：首次进入（IDLE）或从暂停恢复（PAUSED）。
+		// 单独用 isPaused() 会在首次进入时黑屏；单独用 !isStarted() 会在
+		// 暂停后恢复时卡死（PAUSED 也算 started）。
 		system().start(*this);
 		systemTask.start(emuWindow());
 	}
