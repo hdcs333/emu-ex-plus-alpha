@@ -67,7 +67,7 @@ void NesSystem::handleInputAction(EmuApp *app, InputAction a)
 		if(netplay)
 		{
 			if(app)
-				app->postMessage(2, true, "Disk switch is disabled during LAN play");
+				app->postMessage(2, true, "局域网联机时禁用换盘");
 			return;
 		}
 		if(!isFDS || !a.isPushed())
@@ -79,7 +79,7 @@ void NesSystem::handleInputAction(EmuApp *app, InputAction a)
 		{
 			FCEU_FDSInsert();
 			if(app)
-				app->postMessage("Disk ejected, push again to switch side");
+				app->postMessage("已弹出磁盘，再按一次切换盘面");
 		}
 		else
 		{
@@ -89,15 +89,15 @@ void NesSystem::handleInputAction(EmuApp *app, InputAction a)
 			{
 				switch(side)
 				{
-					case 0: return "Disk 1 Side A";
-					case 1: return "Disk 1 Side B";
-					case 2: return "Disk 2 Side A";
-					case 3: return "Disk 2 Side B";
+					case 0: return "磁盘 1 A 面";
+					case 1: return "磁盘 1 B 面";
+					case 2: return "磁盘 2 A 面";
+					case 3: return "磁盘 2 B 面";
 				}
 				std::unreachable();
 			};
 			if(app)
-				app->postMessage(std::format("Set {}", fdsSideToString(FCEU_FDSCurrentSide())));
+				app->postMessage(std::format("设置 {}", fdsSideToString(FCEU_FDSCurrentSide())));
 		}
 	}
 	else // gamepad bits

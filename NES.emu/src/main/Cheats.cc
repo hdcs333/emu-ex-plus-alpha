@@ -57,7 +57,7 @@ static bool netplayBlockCheatEdit(NesSystem &sys, EmuApp &app)
 {
 	if(app.netplayActive && !app.netplayHost)
 	{
-		app.postMessage(2, true, "Only Player 1 (host) can edit cheats in LAN play");
+		app.postMessage(2, true, "局域网联机中只有 1P（房主）可以修改作弊码");
 		return true;
 	}
 	return false;
@@ -119,13 +119,13 @@ bool NesSystem::addCheatCode(EmuApp& app, Cheat*& cheatPtr, CheatCodeDesc desc)
 	{
 		if(!isValidGGCodeLen(desc.str))
 		{
-			app.postMessage(true, "Invalid, must be 6 or 8 digits");
+			app.postMessage(true, "无效，必须是 6 或 8 位");
 			return false;
 		}
 		uint16 a; uint8 v; int c;
 		if(!FCEUI_DecodeGG(desc.str, &a, &v, &c))
 		{
-			app.postMessage(true, "Error decoding code");
+			app.postMessage(true, "代码解码失败");
 			return false;
 		}
 		cheatPtr->codes.emplace_back(a, v, c, 1);
@@ -135,7 +135,7 @@ bool NesSystem::addCheatCode(EmuApp& app, Cheat*& cheatPtr, CheatCodeDesc desc)
 		auto a = parseHex(desc.str);
 		if(a > 0xFFFF)
 		{
-			app.postMessage(true, "Invalid address");
+			app.postMessage(true, "地址无效");
 			return false;
 		}
 		cheatPtr->codes.emplace_back(a, 0, -1, 0);
@@ -153,12 +153,12 @@ bool NesSystem::modifyCheatCode(EmuApp& app, Cheat&, CheatCode& c, CheatCodeDesc
 	assume(desc.flags);
 	if(!isValidGGCodeLen(desc.str))
 	{
-		app.postMessage(true, "Invalid, must be 6 or 8 digits");
+		app.postMessage(true, "无效，必须是 6 或 8 位");
 		return false;
 	}
 	if(!FCEUI_DecodeGG(desc.str, &c.addr, &c.val, &c.compare))
 	{
-		app.postMessage(true, "Error decoding code");
+		app.postMessage(true, "代码解码失败");
 		return false;
 	}
 	syncCheats();

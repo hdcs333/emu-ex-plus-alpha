@@ -24,24 +24,24 @@ constexpr SystemLogger log{"StateSlotView"};
 
 static auto slotHeadingName(EmuApp& app)
 {
-	return std::format("Set State Slot ({})", app.stateSlot());
+	return std::format("设置存档槽（{}）", app.stateSlot());
 }
 
 StateSlotView::StateSlotView(ViewAttachParams attach):
-	TableView{"Save States", attach, menuItems},
+	TableView{"存档槽", attach, menuItems},
 	load
 	{
-		"Load State", attach,
+		"读档", attach,
 		[this](TextMenuItem &item, View &, const Input::Event &e)
 		{
 			if(!item.active())
 				return;
 			if(app().netplayActive && !app().netplayHost)
 			{
-				app().postMessage(2, true, "Only Player 1 (host) can load state in LAN play");
+				app().postMessage(2, true, "局域网联机中只有 1P（房主）可以读档");
 				return;
 			}
-			pushAndShowModal(makeView<YesNoAlertView>("Really load state?",
+			pushAndShowModal(makeView<YesNoAlertView>("确定读取状态？",
 				YesNoAlertView::Delegates
 				{
 					.onYes = [this]
@@ -55,7 +55,7 @@ StateSlotView::StateSlotView(ViewAttachParams attach):
 	},
 	save
 	{
-		"Save State", attach,
+		"存档", attach,
 		[this](const Input::Event &e)
 		{
 			if(app().shouldOverwriteExistingState())
@@ -64,7 +64,7 @@ StateSlotView::StateSlotView(ViewAttachParams attach):
 			}
 			else
 			{
-				pushAndShowModal(makeView<YesNoAlertView>("Really overwrite state?",
+				pushAndShowModal(makeView<YesNoAlertView>("确定覆盖状态？",
 					YesNoAlertView::Delegates{.onYes = [this]{ doSaveState(); }}), e);
 			}
 		}

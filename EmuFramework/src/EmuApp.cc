@@ -95,15 +95,15 @@ public:
 		AlertView
 		{
 			attach,
-			"Really Exit? (Push Back/Escape again to confirm)",
+			"确定退出？（再按返回键确认）",
 			hasEmuContent ? 3u : 2u
 		}
 	{
-		item.emplace_back("Yes", attach, [this](){ appContext().exit(); });
-		item.emplace_back("No", attach, [](){});
+		item.emplace_back("是", attach, [this](){ appContext().exit(); });
+		item.emplace_back("否", attach, [](){});
 		if(hasEmuContent)
 		{
-			item.emplace_back("Close Menu", attach, [this](){ app().showEmulation(); });
+			item.emplace_back("关闭菜单", attach, [this](){ app().showEmulation(); });
 		}
 	}
 
@@ -245,7 +245,7 @@ void EmuApp::applyRenderPixelFormat()
 		fmt = windowPixelFormat();
 	if(!AppMeta::canRenderRGBA8888 && fmt != PixelFmtRGB565)
 	{
-		log.info("Using RGB565 render format since emulated system can't render RGBA8888");
+		log.info("模拟系统无法渲染 RGBA8888，已使用 RGB565 渲染格式");
 		fmt = PixelFmtRGB565;
 	}
 	videoLayer.setFormat(system(), fmt, videoEffectPixelFormat(), windowDrawableConfig.colorSpace);
@@ -333,7 +333,7 @@ void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext
 				suspendEmulation(*this);
 				if(showsNotificationIcon)
 				{
-					auto title = std::format("{} was suspended", ApplicationMeta::name);
+					auto title = std::format("{} 已挂起", ApplicationMeta::name);
 					ctx.addNotification(title, title, system().contentDisplayName());
 				}
 			}
@@ -475,11 +475,11 @@ void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext
 						inputManager.updateInputDevices(ctx);
 						if(notifyOnInputDeviceChange && (e.change == Input::DeviceChange::added || e.change == Input::DeviceChange::removed))
 						{
-							postMessage(2, 0, std::format("{} {}", inputDevData(e.device).displayName, e.change == Input::DeviceChange::added ? "connected" : "disconnected"));
+							postMessage(2, 0, std::format("{} {}", inputDevData(e.device).displayName, e.change == Input::DeviceChange::added ? "已连接" : "已断开"));
 						}
 						else if(e.change == Input::DeviceChange::connectError)
 						{
-							postMessage(2, 1, std::format("{} had a connection error", e.device.name()));
+							postMessage(2, 1, std::format("{} 连接出错", e.device.name()));
 						}
 						viewController().onInputDevicesChanged();
 					},
@@ -612,7 +612,7 @@ void EmuApp::handleOpenFileCommand(CStringView path)
 	auto name = appContext().fileUriDisplayName(path);
 	if(name.empty())
 	{
-		postErrorMessage(std::format("Can't access path name for:\n{}", path));
+		postErrorMessage(std::format("无法访问路径名：\n{}", path));
 		return;
 	}
 	if(appContext().fileUriType(path) == FS::file_type::directory)
@@ -759,7 +759,7 @@ void EmuApp::reloadSystem(EmuSystemCreateParams params)
 	}
 	catch(...)
 	{
-		log.error("Error reloading system");
+		log.error("重新加载系统出错");
 		system().clearGamePaths();
 	}
 }
@@ -769,7 +769,7 @@ void EmuApp::onSystemCreated()
 	updateVideoContentRotation();
 	if(!rewindManager.reset(system().stateSize()))
 	{
-		postErrorMessage(4, "Not enough memory for rewind states");
+		postErrorMessage(4, "内存不足，无法保存回退状态");
 	}
 	viewController().onSystemCreated();
 }
@@ -779,7 +779,7 @@ void EmuApp::promptSystemReloadDueToSetOption(ViewAttachParams attach, const Inp
 	if(!system().hasContent())
 		return;
 	viewController().pushAndShowModal(std::make_unique<YesNoAlertView>(attach,
-		"This option takes effect next time the system starts. Restart it now?",
+		"此选项下次启动系统时生效。现在重启？",
 		YesNoAlertView::Delegates
 		{ .onYes = [this, params]
 			{
@@ -798,7 +798,7 @@ void EmuApp::unpostMessage()
 void EmuApp::printScreenshotResult(bool success)
 {
 	postMessage(3, !success, std::format("{}{}",
-		success ? "Wrote screenshot at " : "Error writing screenshot at ",
+		success ? "截图已写入 " : "写入截图出错，位置：",
 		appContext().formatDateAndTime(WallClock::now())));
 }
 
@@ -811,7 +811,7 @@ void EmuApp::createSystemWithMedia(IO io, CStringView path, std::string_view dis
 	assume(std::strlen(path));
 	if(!EmuApp::hasArchiveExtension(displayName) && !AppMeta::defaultFsFilter(displayName))
 	{
-		postErrorMessage("File doesn't have a valid extension");
+		postErrorMessage("文件没有有效的扩展名");
 		return;
 	}
 	if(!EmuApp::willCreateSystem(attachParams, e))
@@ -881,14 +881,14 @@ void EmuApp::setupStaticBackupMemoryFile(FileIO &io, std::string_view ext, size_
 		return;
 	io = system().openStaticBackupMemoryFile(system().contentSaveFilePath(ext), size, initValue);
 	if(!io) [[unlikely]]
-		throw std::runtime_error(std::format("Error opening {}, please verify save path has write access", system().contentNameExt(ext)));
+		throw std::runtime_error(std::format("打开 {} 时出错，请确认存档路径有写入权限", system().contentNameExt(ext)));
 }
 
 void EmuApp::readState(std::span<uint8_t> buff)
 {
 	if(netplayActive && !netplayHost)
 	{
-		postMessage(4, true, "Only Player 1 (host) can load state in LAN play");
+		postMessage(4, true, "局域网联机中只有 1P（房主）可以读档");
 		return;
 	}
 	auto suspendCtx = suspendEmulationThread();
@@ -915,7 +915,7 @@ bool EmuApp::saveState(CStringView path, bool notify)
 {
 	if(!system().hasContent())
 	{
-		postErrorMessage("System not running");
+		postErrorMessage("系统未运行");
 		return false;
 	}
 	log.info("saving state {}", path);
@@ -924,12 +924,12 @@ bool EmuApp::saveState(CStringView path, bool notify)
 	{
 		system().saveState(path);
 		if(notify)
-			postMessage("State Saved");
+			postMessage("状态已保存");
 		return true;
 	}
 	catch(std::exception &err)
 	{
-		postErrorMessage(4, std::format("Can't save state:\n{}", err.what()));
+		postErrorMessage(4, std::format("无法保存状态：\n{}", err.what()));
 		return false;
 	}
 }
@@ -943,12 +943,12 @@ bool EmuApp::loadState(CStringView path)
 {
 	if(!system().hasContent()) [[unlikely]]
 	{
-		postErrorMessage("System not running");
+		postErrorMessage("系统未运行");
 		return false;
 	}
 	if(netplayActive && !netplayHost)
 	{
-		postMessage(4, true, "Only Player 1 (host) can load state in LAN play");
+		postMessage(4, true, "局域网联机中只有 1P（房主）可以读档");
 		return false;
 	}
 	log.info("loading state {}", path);
@@ -964,9 +964,9 @@ bool EmuApp::loadState(CStringView path)
 	catch(std::exception &err)
 	{
 		if(system().hasContent() && !hasWriteAccessToDir(system().contentSaveDirectory()))
-			postErrorMessage(8, "Save folder inaccessible, please set it in Options➔File Paths➔Saves");
+			postErrorMessage(8, "存档文件夹不可访问，请到 选项➔文件路径➔存档 中设置");
 		else
-			postErrorMessage(4, std::format("Can't load state:\n{}", err.what()));
+			postErrorMessage(4, std::format("无法读取状态：\n{}", err.what()));
 		return false;
 	}
 }
@@ -998,7 +998,7 @@ FS::PathString EmuApp::validSearchPath(const FS::PathString &path) const
 
 std::unique_ptr<YesNoAlertView> EmuApp::makeCloseContentView()
 {
-	return std::make_unique<YesNoAlertView>(attachParams(), "Really close current content?",
+	return std::make_unique<YesNoAlertView>(attachParams(), "确定关闭当前游戏？",
 		YesNoAlertView::Delegates
 		{
 			.onYes = [this]

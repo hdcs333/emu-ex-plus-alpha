@@ -106,7 +106,7 @@ private:
 	BoolMenuItem joystickAxisHatKeys;
 	BoolMenuItem joystickAxisTriggerKeys;
 	BoolMenuItem joystickAxisPedalKeys;
-	//TextMenuItem disconnect {"Disconnect"}; // TODO
+	//TextMenuItem disconnect {"断开"}; // TODO
 	TextHeadingMenuItem categories;
 	TextHeadingMenuItem options;
 	TextHeadingMenuItem joystickSetup;

@@ -21,16 +21,16 @@ namespace EmuEx
 {
 
 CPUAffinityView::CPUAffinityView(ViewAttachParams attach, int cpuCount):
-	TableView{"Configure CPU Affinity", attach, menuItems},
+	TableView{"配置 CPU 亲和性", attach, menuItems},
 	affinityModeItems
 	{
-		{"Auto (Use only performance cores or hints for low latency)", attach, {.id = CPUAffinityMode::Auto}},
-		{"Any (Use any core even if it increases latency)",            attach, {.id = CPUAffinityMode::Any}},
-		{"Manual (Use cores set in previous menu)",                    attach, {.id = CPUAffinityMode::Manual}},
+		{"自动（仅使用性能核心或低延迟提示）", attach, {.id = CPUAffinityMode::Auto}},
+		{"任意（使用任意核心，即使增加延迟）",            attach, {.id = CPUAffinityMode::Any}},
+		{"手动（使用上一菜单设置的核心）",                    attach, {.id = CPUAffinityMode::Manual}},
 	},
 	affinityMode
 	{
-		"CPU Affinity Mode", attach,
+		"CPU 亲和模式", attach,
 		MenuId{app().cpuAffinityMode.value()},
 		affinityModeItems,
 		{
@@ -42,7 +42,7 @@ CPUAffinityView::CPUAffinityView(ViewAttachParams attach, int cpuCount):
 			.defaultItemOnSelect = [this](TextMenuItem &item) { app().cpuAffinityMode = CPUAffinityMode(item.id.val); }
 		},
 	},
-	cpusHeading{"Manual CPU Affinity", attach}
+	cpusHeading{"手动 CPU 亲和", attach}
 {
 	menuItems.emplace_back(&affinityMode);
 	menuItems.emplace_back(&cpusHeading);
@@ -53,8 +53,8 @@ CPUAffinityView::CPUAffinityView(ViewAttachParams attach, int cpuCount):
 			{
 				auto freq = appContext().maxCPUFrequencyKHz(i);
 				if(!freq)
-					return std::format("{} (Offline)", i);
-				return std::format("{} ({}MHz)", i, freq / 1000);
+					return std::format("{}（离线）", i);
+				return std::format("{}（{}MHz）", i, freq / 1000);
 			}(),
 			attach, app().cpuAffinity(i),
 			[this, i](BoolMenuItem &item) { app().setCPUAffinity(i, item.flipBoolValue(*this)); });

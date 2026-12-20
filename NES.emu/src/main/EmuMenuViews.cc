@@ -55,7 +55,7 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 {
 	BoolMenuItem fourScore
 	{
-		"4-Player Adapter", attachParams(),
+		"4 人适配器", attachParams(),
 		(bool)system().optionFourScore,
 		[this](BoolMenuItem &item, View &, Input::Event e)
 		{
@@ -77,15 +77,15 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 
 	TextMenuItem inputPortsItem[4]
 	{
-		{"Auto",          attachParams(), {.id = packInputEnums(SI_UNSET, SI_UNSET)}},
-		{"Gamepads",      attachParams(), {.id = packInputEnums(SI_GAMEPAD, SI_GAMEPAD)}},
-		{"Gun (2P, NES)", attachParams(), {.id = packInputEnums(SI_GAMEPAD, SI_ZAPPER)}},
-		{"Gun (1P, VS)",  attachParams(), {.id = packInputEnums(SI_ZAPPER, SI_GAMEPAD)}},
+		{"自动",          attachParams(), {.id = packInputEnums(SI_UNSET, SI_UNSET)}},
+		{"手柄",      attachParams(), {.id = packInputEnums(SI_GAMEPAD, SI_GAMEPAD)}},
+		{"光枪（2P，NES）", attachParams(), {.id = packInputEnums(SI_GAMEPAD, SI_ZAPPER)}},
+		{"光枪（1P，VS）",  attachParams(), {.id = packInputEnums(SI_ZAPPER, SI_GAMEPAD)}},
 	};
 
 	MultiChoiceMenuItem inputPorts
 	{
-		"Input Ports", attachParams(),
+		"输入端口", attachParams(),
 		MenuId{packInputEnums(system().inputPort1.value(), system().inputPort2.value())},
 		inputPortsItem,
 		{
@@ -102,7 +102,7 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 
 	BoolMenuItem fcMic
 	{
-		"P2 Start As Microphone", attachParams(),
+		"P2 Start 作为麦克风", attachParams(),
 		replaceP2StartWithMicrophone,
 		[this](BoolMenuItem &item, View &, Input::Event e)
 		{
@@ -113,7 +113,7 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 
 	TextMenuItem videoSystemItem[4]
 	{
-		{"Auto",  attachParams(), {.id = 0}},
+		{"自动",  attachParams(), {.id = 0}},
 		{"NTSC",  attachParams(), {.id = 1}},
 		{"PAL",   attachParams(), {.id = 2}},
 		{"Dendy", attachParams(), {.id = 3}},
@@ -121,7 +121,7 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 
 	MultiChoiceMenuItem videoSystem
 	{
-		"System", attachParams(),
+		"制式", attachParams(),
 		MenuId{system().optionVideoSystem},
 		videoSystemItem,
 		{
@@ -146,16 +146,16 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 
 	BoolMenuItem compatibleFrameskip
 	{
-		"Frameskip Mode", attachParams(),
+		"跳帧模式", attachParams(),
 		(bool)system().optionCompatibleFrameskip,
-		"Fast", "Compatible",
+		"快速", "兼容",
 		[this](BoolMenuItem &item, View &, Input::Event e)
 		{
 			if(!item.boolValue())
 			{
 				app().pushAndShowModalView(makeView<YesNoAlertView>(
-					"Use compatible mode if the current game has glitches when "
-					"fast-forwarding/frame-skipping, at the cost of increased CPU usage.",
+					"如果当前游戏在快进/跳帧时出现花屏，请使用兼容模式（"
+					"会增加 CPU 占用）。",
 					YesNoAlertView::Delegates
 					{
 						.onYes = [this, &item]
@@ -173,7 +173,7 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 		}
 	};
 
-	TextHeadingMenuItem videoHeading{"Video", attachParams()};
+	TextHeadingMenuItem videoHeading{"视频", attachParams()};
 
 	static uint16_t packVideoLines(uint8_t start, uint8_t total)
 	{
@@ -195,7 +195,7 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 
 	MultiChoiceMenuItem visibleVideoLines
 	{
-		"Visible Lines", attachParams(),
+		"可见行数", attachParams(),
 		MenuId{packVideoLines(system().optionStartVideoLine, system().optionVisibleVideoLines)},
 		visibleVideoLinesItem,
 		{
@@ -214,7 +214,7 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 
 	BoolMenuItem horizontalVideoCrop
 	{
-		"Crop 8 Pixels On Sides", attachParams(),
+		"两侧裁掉 8 像素", attachParams(),
 		(bool)system().optionHorizontalVideoCrop,
 		[this](BoolMenuItem &item)
 		{
@@ -226,11 +226,11 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 		}
 	};
 
-	TextHeadingMenuItem overclocking{"Overclocking", attachParams()};
+	TextHeadingMenuItem overclocking{"超频", attachParams()};
 
 	BoolMenuItem overclockingEnabled
 	{
-		"Enabled", attachParams(),
+		"启用", attachParams(),
 		overclock_enabled,
 		[this](BoolMenuItem &item)
 		{
@@ -241,11 +241,11 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 
 	DualTextMenuItem extraLines
 	{
-		"Extra Lines Per Frame", std::to_string(postrenderscanlines), attachParams(),
+		"每帧额外行数", std::to_string(postrenderscanlines), attachParams(),
 		[this](const Input::Event &e)
 		{
 			pushAndShowNewCollectValueRangeInputView<int, 0, maxExtraLinesPerFrame>(attachParams(), e,
-				"Input 0 to 30000", std::to_string(postrenderscanlines),
+				"输入 0 到 30000", std::to_string(postrenderscanlines),
 				[this](CollectTextInputView&, auto val)
 				{
 					system().sessionOptionSet();
@@ -258,11 +258,11 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 
 	DualTextMenuItem vblankMultipler
 	{
-		"Vertical Blank Line Multiplier", std::to_string(vblankscanlines), attachParams(),
+		"垂直消隐行倍数", std::to_string(vblankscanlines), attachParams(),
 		[this](const Input::Event &e)
 		{
 			pushAndShowNewCollectValueRangeInputView<int, 0, maxVBlankMultiplier>(attachParams(), e,
-				"Input 0 to 16", std::to_string(vblankscanlines),
+				"输入 0 到 16", std::to_string(vblankscanlines),
 				[this](CollectTextInputView&, auto val)
 				{
 					system().sessionOptionSet();
@@ -293,7 +293,7 @@ public:
 	ConsoleOptionView(ViewAttachParams attach):
 		TableView
 		{
-			"Console Options",
+			"主机选项",
 			attach,
 			menuItem
 		} {}
@@ -321,7 +321,7 @@ class CustomVideoOptionView : public VideoOptionView, public MainAppHelper
 
 	BoolMenuItem spriteLimit
 	{
-		"Sprite Limit", attachParams(),
+		"精灵数量限制", attachParams(),
 		(bool)system().optionSpriteLimit,
 		[this](BoolMenuItem &item, View &, Input::Event e)
 		{
@@ -332,7 +332,7 @@ class CustomVideoOptionView : public VideoOptionView, public MainAppHelper
 
 	TextMenuItem videoSystemItem[4]
 	{
-		{"Auto", attachParams(), [this](){ system().optionDefaultVideoSystem = 0; }},
+		{"自动", attachParams(), [this](){ system().optionDefaultVideoSystem = 0; }},
 		{"NTSC", attachParams(), [this](){ system().optionDefaultVideoSystem = 1; }},
 		{"PAL", attachParams(), [this](){ system().optionDefaultVideoSystem = 2; }},
 		{"Dendy", attachParams(), [this](){ system().optionDefaultVideoSystem = 3; }},
@@ -340,7 +340,7 @@ class CustomVideoOptionView : public VideoOptionView, public MainAppHelper
 
 	MultiChoiceMenuItem videoSystem
 	{
-		"Default Video System", attachParams(),
+		"默认视频制式", attachParams(),
 		system().optionDefaultVideoSystem.value(),
 		videoSystemItem
 	};
@@ -379,7 +379,7 @@ class CustomVideoOptionView : public VideoOptionView, public MainAppHelper
 		{"Classic (FBX)",       attachParams(), [this]() { setPalette(appContext(), classicPalPath); }},
 		{"Wavebeam",            attachParams(), [this]() { setPalette(appContext(), wavebeamPalPath); }},
 		{"Five Reality",        attachParams(), [this]() { setPalette(appContext(), fiveRealityPalPath); }},
-		{"Custom File", attachParams(), [this](Input::Event e)
+		{"自定义文件", attachParams(), [this](Input::Event e)
 			{
 				auto fsFilter = [](std::string_view name) { return endsWithAnyCaseless(name, ".pal"); };
 				auto fPicker = makeView<FilePicker>(FSPicker::Mode::FILE, fsFilter, e, false);
@@ -399,7 +399,7 @@ class CustomVideoOptionView : public VideoOptionView, public MainAppHelper
 
 	MultiChoiceMenuItem defaultPal
 	{
-		"Default Palette", attachParams(),
+		"默认调色板", attachParams(),
 		[this]()
 		{
 			if(system().defaultPalettePath.empty()) return 0;
@@ -435,7 +435,7 @@ class CustomVideoOptionView : public VideoOptionView, public MainAppHelper
 
 	MultiChoiceMenuItem visibleVideoLines
 	{
-		"Default Visible Lines", attachParams(),
+		"默认可见行数", attachParams(),
 		[this]()
 		{
 			switch(system().optionDefaultVisibleVideoLines)
@@ -459,7 +459,7 @@ class CustomVideoOptionView : public VideoOptionView, public MainAppHelper
 
 	BoolMenuItem correctLineAspect
 	{
-		"Correct Line Aspect Ratio", attachParams(),
+		"校正扫描线宽高比", attachParams(),
 		(bool)system().optionCorrectLineAspect,
 		[this](BoolMenuItem &item)
 		{
@@ -493,21 +493,21 @@ class CustomAudioOptionView : public AudioOptionView, public MainAppHelper
 
 	TextMenuItem qualityItem[3]
 	{
-		{"Normal", attachParams(), [this](){ setQuality(0); }},
-		{"High", attachParams(), [this]() { setQuality(1); }},
-		{"Highest", attachParams(), [this]() { setQuality(2); }}
+		{"普通", attachParams(), [this](){ setQuality(0); }},
+		{"高", attachParams(), [this]() { setQuality(1); }},
+		{"最高", attachParams(), [this]() { setQuality(2); }}
 	};
 
 	MultiChoiceMenuItem quality
 	{
-		"Emulation Quality", attachParams(),
+		"模拟质量", attachParams(),
 		system().optionSoundQuality.value(),
 		qualityItem
 	};
 
 	BoolMenuItem lowPassFilter
 	{
-		"Low Pass Filter", attachParams(),
+		"低通滤波", attachParams(),
 		(bool)FSettings.lowpass,
 		[this](BoolMenuItem &item)
 		{
@@ -517,7 +517,7 @@ class CustomAudioOptionView : public AudioOptionView, public MainAppHelper
 
 	BoolMenuItem swapDutyCycles
 	{
-		"Swap Duty Cycles", attachParams(),
+		"交换占空比", attachParams(),
 		swapDuty,
 		[this](BoolMenuItem &item)
 		{
@@ -525,11 +525,11 @@ class CustomAudioOptionView : public AudioOptionView, public MainAppHelper
 		}
 	};
 
-	TextHeadingMenuItem mixer{"Mixer", attachParams()};
+	TextHeadingMenuItem mixer{"混音器", attachParams()};
 
 	BoolMenuItem squareWave1
 	{
-		"Square Wave #1", attachParams(),
+		"方波 1", attachParams(),
 		(bool)FSettings.Square1Volume,
 		[this](BoolMenuItem &item)
 		{
@@ -539,7 +539,7 @@ class CustomAudioOptionView : public AudioOptionView, public MainAppHelper
 
 	BoolMenuItem squareWave2
 	{
-		"Square Wave #2", attachParams(),
+		"方波 2", attachParams(),
 		(bool)FSettings.Square2Volume,
 		[this](BoolMenuItem &item)
 		{
@@ -549,7 +549,7 @@ class CustomAudioOptionView : public AudioOptionView, public MainAppHelper
 
 	BoolMenuItem triangleWave1
 	{
-		"Triangle Wave", attachParams(),
+		"三角波", attachParams(),
 		(bool)FSettings.TriangleVolume,
 		[this](BoolMenuItem &item)
 		{
@@ -559,7 +559,7 @@ class CustomAudioOptionView : public AudioOptionView, public MainAppHelper
 
 	BoolMenuItem noise
 	{
-		"Noise", attachParams(),
+		"噪声", attachParams(),
 		(bool)FSettings.NoiseVolume,
 		[this](BoolMenuItem &item)
 		{
@@ -603,7 +603,7 @@ class CustomFilePathOptionView : public FilePathOptionView, public MainAppHelper
 		cheatsMenuName(appContext(), system().cheatsDir), attachParams(),
 		[this](const Input::Event &e)
 		{
-			pushAndShow(makeViewWithName<UserPathSelectView>("Cheats", system().userPath(system().cheatsDir),
+			pushAndShow(makeViewWithName<UserPathSelectView>("作弊码", system().userPath(system().cheatsDir),
 				[this](CStringView path)
 				{
 					NesSystem::log.info("set cheats path:{}", path);
@@ -618,7 +618,7 @@ class CustomFilePathOptionView : public FilePathOptionView, public MainAppHelper
 		patchesMenuName(appContext(), system().patchesDir), attachParams(),
 		[this](const Input::Event &e)
 		{
-			pushAndShow(makeViewWithName<UserPathSelectView>("Patches", system().userPath(system().patchesDir),
+			pushAndShow(makeViewWithName<UserPathSelectView>("补丁", system().userPath(system().patchesDir),
 				[this](CStringView path)
 				{
 					NesSystem::log.info("set patches path:{}", path);
@@ -633,7 +633,7 @@ class CustomFilePathOptionView : public FilePathOptionView, public MainAppHelper
 		palettesMenuName(appContext(), system().palettesDir), attachParams(),
 		[this](const Input::Event &e)
 		{
-			pushAndShow(makeViewWithName<UserPathSelectView>("Palettes", system().userPath(system().palettesDir),
+			pushAndShow(makeViewWithName<UserPathSelectView>("调色板", system().userPath(system().palettesDir),
 				[this](CStringView path)
 				{
 					NesSystem::log.info("set palettes path:{}", path);
@@ -648,7 +648,7 @@ class CustomFilePathOptionView : public FilePathOptionView, public MainAppHelper
 		biosMenuEntryStr(system().fdsBiosPath), attachParams(),
 		[this](TextMenuItem &, View &, Input::Event e)
 		{
-			pushAndShow(makeViewWithName<DataFileSelectView<>>("Disk System BIOS",
+			pushAndShow(makeViewWithName<DataFileSelectView<>>("磁盘系统 BIOS",
 				app().validSearchPath(FS::dirnameUri(system().fdsBiosPath)),
 				[this](CStringView path, FS::file_type type)
 				{
@@ -662,7 +662,7 @@ class CustomFilePathOptionView : public FilePathOptionView, public MainAppHelper
 
 	std::string biosMenuEntryStr(CStringView path) const
 	{
-		return std::format("Disk System BIOS: {}", appContext().fileUriDisplayName(path));
+		return std::format("磁盘系统 BIOS：{}", appContext().fileUriDisplayName(path));
 	}
 
 public:
@@ -683,7 +683,7 @@ private:
 	TextMenuItem setSide[DISK_SIDES]
 	{
 		{
-			"Set Disk 1 Side A", attachParams(),
+			"设置磁盘 1 A 面", attachParams(),
 			[this](View &view, Input::Event e)
 			{
 				FCEU_FDSSetDisk(0, static_cast<NesSystemHolder&>(system()));
@@ -691,7 +691,7 @@ private:
 			}
 		},
 		{
-			"Set Disk 1 Side B", attachParams(),
+			"设置磁盘 1 B 面", attachParams(),
 			[this](View &view, Input::Event e)
 			{
 				FCEU_FDSSetDisk(1, static_cast<NesSystemHolder&>(system()));
@@ -699,7 +699,7 @@ private:
 			}
 		},
 		{
-			"Set Disk 2 Side A", attachParams(),
+			"设置磁盘 2 A 面", attachParams(),
 			[this](View &view, Input::Event e)
 			{
 				FCEU_FDSSetDisk(2, static_cast<NesSystemHolder&>(system()));
@@ -707,7 +707,7 @@ private:
 			}
 		},
 		{
-			"Set Disk 2 Side B", attachParams(),
+			"设置磁盘 2 B 面", attachParams(),
 			[this](View &view, Input::Event e)
 			{
 				FCEU_FDSSetDisk(3, static_cast<NesSystemHolder&>(system()));
@@ -718,7 +718,7 @@ private:
 
 	TextMenuItem insertEject
 	{
-		"Eject", attachParams(),
+		"弹出", attachParams(),
 		[](View& view)
 		{
 			if(FCEU_FDSInserted())
@@ -735,7 +735,7 @@ public:
 	FDSControlView(ViewAttachParams attach):
 		TableView
 		{
-			"FDS Control",
+			"FDS 控制",
 			attach,
 			items
 		}
@@ -991,7 +991,7 @@ static void sendChatText(const std::string &text)
 		std::scoped_lock lock{room.sendMtx};
 		sendFrame(fd, MSG_CHAT, text);
 	}
-	room.pushChat("Me: " + text);
+	room.pushChat("我：" + text);
 }
 
 // ---------- 聊天界面：全部用框架原生视图（AlertView / TextTableView / CollectTextInputView） ----------
@@ -1008,7 +1008,7 @@ static std::string chatHistoryText()
 			out += '\n';
 	}
 	if(out.empty())
-		out = "(no messages)";
+		out = "（暂无消息）";
 	return out;
 }
 
@@ -1016,7 +1016,7 @@ class LanChatLogView : public TextTableView, public MainAppHelper
 {
 public:
 	LanChatLogView(ViewAttachParams attach):
-		TextTableView{"Chat History", attach, 8}
+		TextTableView{"聊天记录", attach, 8}
 	{
 		auto &room = lanRoom();
 		size_t n = room.history.size();
@@ -1024,7 +1024,7 @@ public:
 		for(size_t i = start; i < n; i++)
 			appendItem(room.history[i], [](Input::Event){});
 		if(!n)
-			appendItem("(no messages)", [](Input::Event){});
+			appendItem("（暂无消息）", [](Input::Event){});
 	}
 
 	bool inputEvent(const Input::Event &e, ViewInputEventParams p = {}) override
@@ -1049,10 +1049,10 @@ public:
 	LanChatAlertView(ViewAttachParams attach):
 		AlertView{attach, chatHistoryText(), 3}
 	{
-		item.emplace_back("Send Message...", attachParams(),
+		item.emplace_back("发送消息…", attachParams(),
 			[](TextMenuItem &, View &v, Input::Event e) -> bool
 			{
-				pushAndShowNewCollectTextInputView(v.attachParams(), e, "Message", "",
+				pushAndShowNewCollectTextInputView(v.attachParams(), e, "消息", "",
 					[](CollectTextInputView &, const char *str) -> bool
 					{
 						if(str && *str)
@@ -1066,11 +1066,11 @@ public:
 					});
 				return false; // 不自动关闭聊天弹窗
 			});
-		item.emplace_back("Chat History", attachParams(), [](View &v, Input::Event e)
+		item.emplace_back("聊天记录", attachParams(), [](View &v, Input::Event e)
 		{
 			v.pushAndShow(std::make_unique<LanChatLogView>(v.attachParams()), e);
 		});
-		item.emplace_back("Close", attachParams(), [this](Input::Event)
+		item.emplace_back("关闭", attachParams(), [this](Input::Event)
 		{
 			app().showEmulation(); // 自动 dismiss 后回到游戏画面
 		});
@@ -1137,7 +1137,7 @@ static void lanIoLoop(int fd, LanRoom &room, bool isHost, uint32_t gen)
 			break;
 		if(type == MSG_CHAT)
 		{
-			room.pushChat("2P: " + payload);
+			room.pushChat("2P：" + payload);
 		}
 		else if(type == MSG_PING)
 		{
@@ -1171,7 +1171,7 @@ static void lanIoLoop(int fd, LanRoom &room, bool isHost, uint32_t gen)
 	{
 		NetSync::onDisconnected();
 		room.connFd.store(-1);
-		room.setStatus("peer disconnected");
+		room.setStatus("对方已断开");
 	}
 	::close(fd);
 }
@@ -1420,8 +1420,8 @@ void onPacket(uint8_t type, const std::string &payload)
 void abortConnection()
 {
 	auto &room = lanRoom();
-	room.setStatus("sync stopped");
-	room.setClientStatus("sync stopped");
+	room.setStatus("同步已停止");
+	room.setClientStatus("同步已停止");
 	int fd = room.connFd.load();
 	if(fd >= 0)
 		room.connFd.store(-1); // lanIoLoop 轮询退出后 close(fd)
@@ -1605,26 +1605,26 @@ private:
 		if(!isFDS)
 			return;
 		if(!FCEU_FDSInserted())
-			fdsControl.compile("FDS Control (No Disk)");
+			fdsControl.compile("FDS 控制（无磁盘）");
 		else
-			fdsControl.compile(std::format("FDS Control (Disk {}:{})", (FCEU_FDSCurrentSide() >> 1) + 1, (FCEU_FDSCurrentSide() & 1) ? 'B' : 'A'));
+			fdsControl.compile(std::format("FDS 控制（磁盘 {}:{}）", (FCEU_FDSCurrentSide() >> 1) + 1, (FCEU_FDSCurrentSide() & 1) ? 'B' : 'A'));
 	}
 
 	TextMenuItem options
 	{
-		"Console Options", attachParams(),
+		"主机选项", attachParams(),
 		[this](Input::Event e) { pushAndShow(makeView<ConsoleOptionView>(), e); }
 	};
 
 	TextMenuItem hostOnLan
 	{
-		"Host on LAN", attachParams(),
+		"创建局域网房间", attachParams(),
 		[this](Input::Event e) { startLanHost(); }
 	};
 
 	TextMenuItem joinRoom
 	{
-		"Join Room", attachParams(),
+		"加入房间", attachParams(),
 		[this](Input::Event e) { promptJoinRoom(e); }
 	};
 
@@ -1634,14 +1634,14 @@ private:
 		auto &room = lanRoom();
 		if(room.hosting)
 		{
-			app().postMessage(4, false, std::format("LAN room already open on {}", room.port));
+			app().postMessage(4, false, std::format("局域网房间已开启，端口 {}", room.port));
 			return;
 		}
 		uint16_t port = 7777;
 		int fd = socket(AF_INET, SOCK_STREAM, 0);
 		if(fd < 0)
 		{
-			app().postMessage(4, false, std::format("Cannot create socket (errno {})", errno));
+			app().postMessage(4, false, std::format("无法创建套接字（errno {}）", errno));
 			return;
 		}
 		int yes = 1;
@@ -1653,17 +1653,17 @@ private:
 		if(bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) < 0 || listen(fd, 1) < 0)
 		{
 			::close(fd);
-			app().postMessage(4, false, std::format("Cannot open port {} (errno {})", port, errno));
+			app().postMessage(4, false, std::format("无法打开端口 {}（errno {}）", port, errno));
 			return;
 		}
 		room.listenFd = fd;
 		room.port = port;
 		room.hosting = true;
 		NetSync::shared.netplayMode.store(true);
-		room.setStatus(std::format("open on {}", roomAddressStr(port)));
+		room.setStatus(std::format("开启于 {}", roomAddressStr(port)));
 		app().pauseForViews = false; // 联机期间打开界面也不暂停
 		app().pauseUnfocused = false; // 联机期间不要因失焦暂停
-		app().postMessage(4, false, std::format("LAN room open\n{}", roomAddressStr(port)));
+		app().postMessage(4, false, std::format("局域网房间已开启\n{}", roomAddressStr(port)));
 		if(room.worker.joinable())
 			room.worker.detach();
 		uint32_t myGen = ++room.gen;
@@ -1698,16 +1698,16 @@ private:
 				auto [crc, size] = romFingerprint(std::string{appPtr->system().contentLocation()});
 				if(hello.magic != HelloPacket{}.magic || hello.crc != crc || hello.size != size)
 				{
-					const char msg[] = "ROM mismatch, cannot join";
+					const char msg[] = "ROM 不一致，无法加入";
 					writeAll(client, msg, sizeof msg);
 					::close(client);
-					room.setStatus(std::format("rejected {} (ROM mismatch)", ipBuf));
+					room.setStatus(std::format("已拒绝 {}（ROM 不一致）", ipBuf));
 					continue;
 				}
 				const char msg[] = "ROM OK";
 				writeAll(client, msg, sizeof msg);
 				room.connFd.store(client);
-				room.setStatus(std::format("player 2 connected ({})", ipBuf));
+				room.setStatus(std::format("2P 已连接（{}）", ipBuf));
 				lanIoLoop(client, room, true, myGen);
 			}
 		}};
@@ -1717,14 +1717,14 @@ private:
 	// ---------- 加入房间 ----------
 	void promptJoinRoom(Input::Event e)
 	{
-		pushAndShowNewCollectValueInputView<const char*>(attachParams(), e, "Server IP:Port", "192.168.1.2:7777",
+		pushAndShowNewCollectValueInputView<const char*>(attachParams(), e, "服务器 IP:端口", "192.168.1.2:7777",
 			[this](CollectTextInputView &, auto text)
 			{
 				std::string_view str{text};
 				auto colon = str.rfind(':');
 				if(colon == std::string_view::npos)
 				{
-					app().postMessage("Type as IP:PORT, e.g. 192.168.1.2:7777");
+					app().postMessage("格式为 IP:端口，例如 192.168.1.2:7777");
 					return false;
 				}
 				auto ipStr = std::string{str.substr(0, colon)};
@@ -1732,7 +1732,7 @@ private:
 				int port = std::atoi(portStr.c_str());
 				if(port <= 0 || port > 65535)
 				{
-					app().postMessage("Invalid port");
+					app().postMessage("端口无效");
 					return false;
 				}
 				connectToLanRoom(ipStr, (uint16_t)port);
@@ -1751,8 +1751,8 @@ private:
 		app().pauseUnfocused = false; // 进入多人游戏：不因失焦暂停
 		app().pauseForViews = false;  // 联机期间打开界面也不暂停
 		NetSync::shared.netplayMode.store(true);
-		room.setClientStatus(std::format("connecting to {}:{}", ip, port));
-		app().postMessage(4, false, std::format("Connecting to {}:{}", ip, port));
+		room.setClientStatus(std::format("正在连接 {}:{}", ip, port));
+		app().postMessage(4, false, std::format("正在连接 {}:{}", ip, port));
 		if(room.worker.joinable())
 			room.worker.detach();
 		uint32_t myGen = ++room.gen;
@@ -1768,7 +1768,7 @@ private:
 			int fd = socket(AF_INET, SOCK_STREAM, 0);
 			if(fd < 0)
 			{
-				fail(std::format("socket() failed (errno {})", errno));
+				fail(std::format("socket() 失败（errno {}）", errno));
 				return;
 			}
 			sockaddr_in addr{};
@@ -1777,7 +1777,7 @@ private:
 			if(inet_pton(AF_INET, ip.c_str(), &addr.sin_addr) != 1)
 			{
 				::close(fd);
-				fail("invalid IP address");
+				fail("IP 地址无效");
 				return;
 			}
 			auto flags = fcntl(fd, F_GETFL, 0);
@@ -1789,7 +1789,7 @@ private:
 				if(::poll(&pfd, 1, 8000) <= 0)
 				{
 					::close(fd);
-					fail("connect timeout");
+					fail("连接超时");
 					return;
 				}
 				int err = 0;
@@ -1798,14 +1798,14 @@ private:
 				if(err)
 				{
 					::close(fd);
-					fail(std::format("connect failed (errno {})", err));
+					fail(std::format("连接失败（errno {}）", err));
 					return;
 				}
 			}
 			else if(rc < 0)
 			{
 				::close(fd);
-				fail(std::format("connect failed (errno {})", errno));
+				fail(std::format("连接失败（errno {}）", errno));
 				return;
 			}
 			if(room.gen.load() != myGen)
@@ -1822,14 +1822,14 @@ private:
 			if(!writeAll(fd, &hello, sizeof hello))
 			{
 				::close(fd);
-				fail("send hello failed");
+				fail("发送握手失败");
 				return;
 			}
 			char reply[32]{};
 			if(!readAll(fd, reply, sizeof "ROM OK", 5000))
 			{
 				::close(fd);
-				fail("no reply from host");
+				fail("房主无响应");
 				return;
 			}
 			if(std::string_view{reply} != "ROM OK")
@@ -1844,7 +1844,7 @@ private:
 				return;
 			}
 			room.connFd.store(fd);
-			room.setClientStatus("connected, you are player 2");
+			room.setClientStatus("已连接，你是 2P");
 			lanIoLoop(fd, room, false, myGen);
 		}};
 	}
@@ -1887,11 +1887,11 @@ public:
 			app().pauseForViews = false;  // 联机期间打开界面也不暂停
 		}
 		if(lanRoom().hosting)
-			lanRoom().setStatus(std::format("open on {}", roomAddressStr(lanRoom().port)));
+			lanRoom().setStatus(std::format("开启于 {}", roomAddressStr(lanRoom().port)));
 		auto hostStatus = lanRoom().getStatus();
-		hostOnLan.compile(hostStatus.empty() ? std::string{"Host on LAN"} : std::format("Host on LAN ({})", hostStatus));
+		hostOnLan.compile(hostStatus.empty() ? std::string{"创建局域网房间"} : std::format("创建局域网房间（{}）", hostStatus));
 		auto clientStatus = lanRoom().getClientStatus();
-		joinRoom.compile(clientStatus.empty() ? std::string{"Join Room"} : std::format("Join Room ({})", clientStatus));
+		joinRoom.compile(clientStatus.empty() ? std::string{"加入房间"} : std::format("加入房间（{}）", clientStatus));
 	}
 };
 class CustomSystemOptionView : public SystemOptionView, public MainAppHelper
@@ -1901,7 +1901,7 @@ class CustomSystemOptionView : public SystemOptionView, public MainAppHelper
 
 	BoolMenuItem skipFdcAccess
 	{
-		"Fast-forward Disk IO", attachParams(),
+		"快进磁盘读写", attachParams(),
 		system().fastForwardDuringFdsAccess,
 		[this](BoolMenuItem &item)
 		{
@@ -1911,12 +1911,12 @@ class CustomSystemOptionView : public SystemOptionView, public MainAppHelper
 
 	TextMenuItem lrActionItem[2]
 	{
-		{"Allow L+R",   attachParams(), {.id = 0}},
-		{"Disable L+R", attachParams(), {.id = 1}},
+		{"允许 L+R",   attachParams(), {.id = 0}},
+		{"禁止 L+R", attachParams(), {.id = 1}},
 	};
 	MultiChoiceMenuItem lrAction
 	{
-		"L+R Settings", attachParams(),
+		"L+R 设置", attachParams(),
 		MenuId{system().optionLRAction},
 		lrActionItem,
 		{
@@ -1959,20 +1959,20 @@ public:
 	EditCheatView(ViewAttachParams attach, Cheat& cheat, BaseEditCheatsView& editCheatsView):
 		BaseEditCheatView
 		{
-			"Edit Cheat",
+			"编辑作弊码",
 			attach,
 			cheat,
 			editCheatsView
 		},
 		addGG
 		{
-			"Add Another Code", attach,
-			[this](const Input::Event& e) { addNewCheatCode("Input Game Genie code", e, 1); }
+			"再添加一条代码", attach,
+			[this](const Input::Event& e) { addNewCheatCode("输入 Game Genie 代码", e, 1); }
 		},
 		addRAM
 		{
-			"Add Another Patch", attach,
-			[this](const Input::Event& e) { addNewCheatCode("Input RAM address hex", e, 0); }
+			"再添加一个补丁", attach,
+			[this](const Input::Event& e) { addNewCheatCode("输入 RAM 地址（十六进制）", e, 0); }
 		}
 	{
 		loadItems();
@@ -1983,11 +1983,11 @@ public:
 		codes.clear();
 		system().forEachCheatCode(*cheatPtr, [this](CheatCode& c, std::string_view code)
 		{
-			codes.emplace_back("Code", code, attachParams(), [this, &c](const Input::Event& e)
+			codes.emplace_back("代码", code, attachParams(), [this, &c](const Input::Event& e)
 			{
 				if(c.type)
 				{
-					pushAndShowNewCollectValueInputView<const char*, ScanValueMode::AllowBlank>(attachParams(), e, "Input Game Genie code", toGGString(c),
+					pushAndShowNewCollectValueInputView<const char*, ScanValueMode::AllowBlank>(attachParams(), e, "输入 Game Genie 代码", toGGString(c),
 						[this, &c](CollectTextInputView&, auto str) { return modifyCheatCode(c, {str, 1}); });
 				}
 				else
@@ -2039,13 +2039,13 @@ public:
 		},
 		addGG
 		{
-			"Add Game Genie Code", attachParams(),
-			[this](const Input::Event& e) { addNewCheat("Input Game Genie code", e, 1); }
+			"添加 Game Genie 代码", attachParams(),
+			[this](const Input::Event& e) { addNewCheat("输入 Game Genie 代码", e, 1); }
 		},
 		addRAM
 		{
-			"Add Memory Patch", attachParams(),
-			[this](const Input::Event& e) { addNewCheat("Input RAM Address Hex", e, 0); }
+			"添加内存补丁", attachParams(),
+			[this](const Input::Event& e) { addNewCheat("输入 RAM 地址（十六进制）", e, 0); }
 		} {}
 
 private:
@@ -2055,7 +2055,7 @@ private:
 EditRamCheatView::EditRamCheatView(ViewAttachParams attach, Cheat& cheat_, CheatCode& code_, EditCheatView& editCheatView_):
 	TableView
 	{
-		"Edit Memory Patch",
+		"编辑内存补丁",
 		attach,
 		[this](ItemMessage msg) -> ItemReply
 		{
@@ -2080,18 +2080,18 @@ EditRamCheatView::EditRamCheatView(ViewAttachParams attach, Cheat& cheat_, Cheat
 	editCheatView{editCheatView_},
 	addr
 	{
-		"Address",
+		"地址",
 		std::format("{:x}", code_.addr),
 		attach,
 		[this](const Input::Event& e)
 		{
-			pushAndShowNewCollectValueInputView<const char*>(attachParams(), e, "Input 4-digit hex", std::format("{:x}", code.addr),
+			pushAndShowNewCollectValueInputView<const char*>(attachParams(), e, "输入 4 位十六进制", std::format("{:x}", code.addr),
 				[this](CollectTextInputView&, auto str)
 				{
 					unsigned a = parseHex(str);
 					if(a > 0xFFFF)
 					{
-						app().postMessage(true, "Invalid input");
+						app().postMessage(true, "输入无效");
 						return false;
 					}
 					code.addr = a;
@@ -2105,18 +2105,18 @@ EditRamCheatView::EditRamCheatView(ViewAttachParams attach, Cheat& cheat_, Cheat
 	},
 	value
 	{
-		"Value",
+		"数值",
 		std::format("{:x}", code_.val),
 		attach,
 		[this](const Input::Event& e)
 		{
-			pushAndShowNewCollectValueInputView<const char*>(attachParams(), e, "Input 2-digit hex", std::format("{:x}", code.val),
+			pushAndShowNewCollectValueInputView<const char*>(attachParams(), e, "输入 2 位十六进制", std::format("{:x}", code.val),
 				[this](CollectTextInputView&, auto str)
 				{
 					unsigned a = parseHex(str);
 					if(a > 0xFF)
 					{
-						app().postMessage(true, "Invalid value");
+						app().postMessage(true, "数值无效");
 						return false;
 					}
 					code.val = a;
@@ -2130,12 +2130,12 @@ EditRamCheatView::EditRamCheatView(ViewAttachParams attach, Cheat& cheat_, Cheat
 	},
 	comp
 	{
-		"Compare",
+		"比较值",
 		codeCompareToString(code_.compare),
 		attach,
 		[this](const Input::Event& e)
 		{
-			pushAndShowNewCollectValueInputView<const char*, ScanValueMode::AllowBlank>(attachParams(), e, "Input 2-digit hex or blank", codeCompareToString(code.compare),
+			pushAndShowNewCollectValueInputView<const char*, ScanValueMode::AllowBlank>(attachParams(), e, "输入 2 位十六进制或留空", codeCompareToString(code.compare),
 				[this](CollectTextInputView &, const char *str)
 				{
 					if(strlen(str))
@@ -2143,7 +2143,7 @@ EditRamCheatView::EditRamCheatView(ViewAttachParams attach, Cheat& cheat_, Cheat
 						unsigned a = parseHex(str);
 						if(a > 0xFF)
 						{
-							app().postMessage(true, "Invalid value");
+							app().postMessage(true, "数值无效");
 							return true;
 						}
 						code.compare = a;
@@ -2163,10 +2163,10 @@ EditRamCheatView::EditRamCheatView(ViewAttachParams attach, Cheat& cheat_, Cheat
 	},
 	remove
 	{
-		"Delete", attach,
+		"删除", attach,
 		[this](const Input::Event& e)
 		{
-			pushAndShowModal(makeView<YesNoAlertView>("Really delete this patch?",
+			pushAndShowModal(makeView<YesNoAlertView>("确定删除这个补丁？",
 				YesNoAlertView::Delegates{.onYes = [this]{ editCheatView.removeCheatCode(code); dismiss(); }}), e);
 		}
 	} {}

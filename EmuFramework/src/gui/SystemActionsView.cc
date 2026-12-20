@@ -29,28 +29,28 @@ constexpr SystemLogger log{"SystemActionsView"};
 
 static auto autoSaveName(EmuApp &app)
 {
-	return std::format("Autosave Slot ({})", app.autosaveManager.slotFullName());
+	return std::format("自动存档槽（{}）", app.autosaveManager.slotFullName());
 }
 
 static std::string saveAutosaveName(EmuApp &app)
 {
 	auto &autosaveManager = app.autosaveManager;
 	if(!autosaveManager.timerFrequency().count())
-		return "Save Autosave State";
-	return std::format("Save Autosave State (Timer In {:%M:%S})",
+		return "保存自动存档";
+	return std::format("保存自动存档（计时 {:%M:%S}）",
 		duration_cast<Seconds>(autosaveManager.saveTimer.nextFireDuration()));
 }
 
 SystemActionsView::SystemActionsView(ViewAttachParams attach, bool customMenu):
-	TableView{"System Actions", attach, item},
+	TableView{"系统动作", attach, item},
 	cheats
 	{
-		"Cheats", attach,
+		"作弊码", attach,
 		[this](const Input::Event &e)
 		{
 			if(app().netplayActive && !app().netplayHost)
 			{
-				app().postMessage(2, true, "Only Player 1 (host) can edit cheats in LAN play");
+				app().postMessage(2, true, "局域网联机中只有 1P（房主）可以修改作弊码");
 				return;
 			}
 			if(system().hasContent())
@@ -61,14 +61,14 @@ SystemActionsView::SystemActionsView(ViewAttachParams attach, bool customMenu):
 	},
 	reset
 	{
-		"Reset", attach,
+		"重置", attach,
 		[this](const Input::Event &e)
 		{
 			if(!system().hasContent())
 				return;
 			if(app().netplayActive)
 			{
-				app().postMessage(2, true, "Reset is disabled during LAN play");
+				app().postMessage(2, true, "局域网联机时禁用重置");
 				return;
 			}
 			pushAndShowModal(resetAlertView(attachParams(), app()), e);
@@ -86,7 +86,7 @@ SystemActionsView::SystemActionsView(ViewAttachParams attach, bool customMenu):
 		{
 			if(!item.active())
 				return;
-			pushAndShowModal(makeView<YesNoAlertView>("Really save state?",
+			pushAndShowModal(makeView<YesNoAlertView>("确定保存状态？",
 				YesNoAlertView::Delegates
 				{
 					.onYes = [this]
@@ -99,23 +99,23 @@ SystemActionsView::SystemActionsView(ViewAttachParams attach, bool customMenu):
 	},
 	revertAutosave
 	{
-		"Load Autosave State", attach,
+		"载入自动存档", attach,
 		[this](TextMenuItem &item, const Input::Event &e)
 		{
 			if(!item.active())
 				return;
 			if(app().netplayActive && !app().netplayHost)
 			{
-				app().postMessage(2, true, "Only Player 1 (host) can load state in LAN play");
+				app().postMessage(2, true, "局域网联机中只有 1P（房主）可以读档");
 				return;
 			}
 			auto saveTime = app().autosaveManager.stateTimeAsString();
 			if(saveTime.empty())
 			{
-				app().postMessage("No saved state");
+				app().postMessage("没有已保存的状态");
 				return;
 			}
-			pushAndShowModal(makeView<YesNoAlertView>(std::format("Really load state from: {}?", saveTime),
+			pushAndShowModal(makeView<YesNoAlertView>(std::format("确定读取状态：{}？", saveTime),
 				YesNoAlertView::Delegates
 				{
 					.onYes = [this]
@@ -128,7 +128,7 @@ SystemActionsView::SystemActionsView(ViewAttachParams attach, bool customMenu):
 	},
 	stateSlot
 	{
-		"Manual Save States", attach,
+		"手动存档", attach,
 		[this](const Input::Event &e)
 		{
 			pushAndShow(makeView<StateSlotView>(), e);
@@ -136,7 +136,7 @@ SystemActionsView::SystemActionsView(ViewAttachParams attach, bool customMenu):
 	},
 	inputOverrides
 	{
-		"Input Overrides", attach,
+		"输入覆盖", attach,
 		[this](const Input::Event &e)
 		{
 			pushAndShow(makeView<InputOverridesView>(app().inputManager), e);
@@ -144,7 +144,7 @@ SystemActionsView::SystemActionsView(ViewAttachParams attach, bool customMenu):
 	},
 	addLauncherIcon
 	{
-		"Add Content Shortcut To Launcher", attach,
+		"添加游戏快捷方式到桌面", attach,
 		[this](const Input::Event &e)
 		{
 			if(!system().hasContent())
@@ -154,34 +154,34 @@ SystemActionsView::SystemActionsView(ViewAttachParams attach, bool customMenu):
 				// shortcuts to bundled games not yet supported
 				return;
 			}
-			pushAndShowNewCollectValueInputView<const char*>(attachParams(), e, "Shortcut Name", system().contentDisplayName(),
+			pushAndShowNewCollectValueInputView<const char*>(attachParams(), e, "快捷方式名称", system().contentDisplayName(),
 				[this](CollectTextInputView &, auto str)
 				{
 					appContext().addLauncherIcon(str, system().contentLocation());
-					app().postMessage(2, false, std::format("Added shortcut:\n{}", str));
+					app().postMessage(2, false, std::format("已添加快捷方式：\n{}", str));
 					return true;
 				});
 		}
 	},
 	screenshot
 	{
-		"Screenshot Next Frame", attach,
+		"下一帧截图", attach,
 		[this](const Input::Event &e)
 		{
 			if(!system().hasContent())
 				return;
 			if(app().netplayActive)
 			{
-				app().postMessage(2, true, "Screenshot is disabled during LAN play");
+				app().postMessage(2, true, "局域网联机时禁用截图");
 				return;
 			}
 			auto pathName = appContext().fileUriDisplayName(app().screenshotDirectory());
 			if(pathName.empty())
 			{
-				app().postMessage("Save path isn't valid");
+				app().postMessage("保存路径无效");
 				return;
 			}
-			pushAndShowModal(makeView<YesNoAlertView>(std::format("Save screenshot to folder {}?", pathName),
+			pushAndShowModal(makeView<YesNoAlertView>(std::format("保存截图到文件夹 {}？", pathName),
 				YesNoAlertView::Delegates
 				{
 					.onYes = [this]
@@ -194,13 +194,13 @@ SystemActionsView::SystemActionsView(ViewAttachParams attach, bool customMenu):
 	},
 	resetSessionOptions
 	{
-		"Reset Saved Options", attach,
+		"重置已保存的选项", attach,
 		[this](const Input::Event &e)
 		{
 			if(!app().hasSavedSessionOptions())
 				return;
 			pushAndShowModal(makeView<YesNoAlertView>(
-				"Reset saved options for the currently running system to defaults? Some options only take effect next time the system loads.",
+				"将当前运行系统的已保存选项重置为默认值？部分选项下次加载系统时生效。",
 				YesNoAlertView::Delegates
 				{
 					.onYes = [this]
@@ -213,7 +213,7 @@ SystemActionsView::SystemActionsView(ViewAttachParams attach, bool customMenu):
 	},
 	close
 	{
-		"Close Content", attach,
+		"关闭游戏", attach,
 		[this](const Input::Event &e)
 		{
 			pushAndShowModal(app().makeCloseContentView(), e);

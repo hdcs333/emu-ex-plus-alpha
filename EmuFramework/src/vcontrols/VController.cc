@@ -73,7 +73,7 @@ static void updateTexture(const EmuApp &app, VControllerElement &e, Gfx::Rendere
 		{
 			for(auto &btn : grp.buttons)
 			{
-				// Chat 按钮不画图标，由 draw() 画半透明底 + "Chat" 文字
+				// Chat 按钮不画图标，由 draw() 画半透明底 + "聊天" 文字
 				if(btn.key.codes[0] && AppKeyCode(btn.key.codes[0]) == AppKeyCode::chat)
 				{
 					btn.setImage(Gfx::TextureSpan{}, 1);
@@ -873,7 +873,7 @@ void VController::configure(Window &win, Gfx::Renderer &renderer, const Gfx::Gly
 	setFace(face);
 	// “Chat” 按钮文字（一次性生成字形，不在绘制里做）
 	chatText = std::make_unique<Gfx::Text>(renderer.mainTask, const_cast<Gfx::GlyphTextureSet*>(&face));
-	chatText->resetString("Chat");
+	chatText->resetString("聊天");
 	chatText->makeGlyphs();
 	chatText->compile();
 	chatBtnBg.reset(new Gfx::IQuads{renderer.mainTask, {.size = 1}});

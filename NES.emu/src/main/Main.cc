@@ -52,7 +52,7 @@ NesSystem::NesSystem(ApplicationContext ctx):
 	backupSavestates = false;
 	if(!FCEUI_Initialize())
 	{
-		throw std::runtime_error{"Error in FCEUI_Initialize"};
+		throw std::runtime_error{"FCEUI 初始化出错"};
 	}
 }
 
@@ -81,7 +81,7 @@ void NesSystem::readState(EmuApp &app, std::span<uint8_t> buff)
 {
 	EmuFileIO memFile{buff};
 	if(!FCEUSS_LoadFP(&memFile, SSLOADPARAM_NOBACKUP))
-		throw std::runtime_error("Invalid state data");
+		throw std::runtime_error("状态数据无效");
 }
 
 size_t NesSystem::writeState(std::span<uint8_t> buff, SaveStateFlags flags)
@@ -191,10 +191,10 @@ static const char* fceuInputToStr(int input)
 {
 	switch(input)
 	{
-		case SI_UNSET: return "Unset";
-		case SI_GAMEPAD: return "Gamepad";
-		case SI_ZAPPER: return "Zapper";
-		case SI_NONE: return "None";
+		case SI_UNSET: return "未设置";
+		case SI_GAMEPAD: return "手柄";
+		case SI_ZAPPER: return "光枪";
+		case SI_NONE: return "无";
 		default: unreachable();
 	}
 }
@@ -264,7 +264,7 @@ const char *regionToStr(int region)
 		case 1: return "PAL";
 		case 2: return "Dendy";
 	}
-	return "Unknown";
+	return "未知";
 }
 
 static int regionFromName(std::string_view name)
@@ -318,7 +318,7 @@ void NesSystem::loadContent(IO &io, EmuSystemCreateParams, OnLoadProgressDelegat
 		if(loaderErrorString.size())
 			throw std::runtime_error(std::exchange(loaderErrorString, {}));
 		else
-			throw std::runtime_error("Error loading game");
+			throw std::runtime_error("加载游戏出错");
 	}
 	autoDetectedRegion = regionFromName(contentFileName());
 	setRegion(optionVideoSystem, optionDefaultVideoSystem, autoDetectedRegion);

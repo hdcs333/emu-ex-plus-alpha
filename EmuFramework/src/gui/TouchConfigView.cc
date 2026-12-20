@@ -27,12 +27,12 @@ namespace EmuEx
 
 constexpr const char *ctrlStateStr[]
 {
-	"Off", "On", "Hidden"
+	"关", "开", "隐藏"
 };
 
 constexpr const char *touchCtrlExtraBtnSizeMenuName[4]
 {
-	"None", "10%", "20%", "30%"
+	"无", "10%", "20%", "30%"
 };
 
 constexpr int touchCtrlExtraBtnSizeMenuVal[4]
@@ -59,7 +59,7 @@ class DPadElementConfigView : public TableView, public EmuAppHelper
 {
 public:
 	DPadElementConfigView(ViewAttachParams attach, TouchConfigView &confView_, VController &vCtrl_, VControllerElement &elem_):
-		TableView{"Edit D-Pad", attach, item},
+		TableView{"编辑方向键", attach, item},
 		vCtrl{vCtrl_},
 		elem{elem_},
 		confView{confView_},
@@ -68,10 +68,10 @@ public:
 			{"1mm",    attach, {.id = 100}},
 			{"1.35mm", attach, {.id = 135}},
 			{"1.6mm",  attach, {.id = 160}},
-			{"Custom Value", attach,
+			{"自定义值", attach,
 				[this](const Input::Event &e)
 				{
-					pushAndShowNewCollectValueRangeInputView<float, 1, 3>(attachParams(), e, "Input 1.0 to 3.0", "",
+					pushAndShowNewCollectValueRangeInputView<float, 1, 3>(attachParams(), e, "输入 1.0 到 3.0", "",
 						[this](CollectTextInputView &, auto val)
 						{
 							int scaledIntVal = val * 100.0;
@@ -86,7 +86,7 @@ public:
 		},
 		deadzone
 		{
-			"Deadzone", attach,
+			"死区", attach,
 			MenuId{elem.dPad()->deadzone()},
 			deadzoneItems,
 			{
@@ -100,15 +100,15 @@ public:
 		},
 		diagonalSensitivityItems
 		{
-			{"None",             attach, {.id = 1000}},
-			{"33% (Low)",        attach, {.id = 667}},
-			{"43% (Medium-Low)", attach, {.id = 570}},
-			{"50% (Medium)",     attach, {.id = 500}},
-			{"60% (High)",       attach, {.id = 400}},
-			{"Custom Value", attach,
+			{"无",             attach, {.id = 1000}},
+			{"33%（低）",        attach, {.id = 667}},
+			{"43%（中低）", attach, {.id = 570}},
+			{"50%（中）",     attach, {.id = 500}},
+			{"60%（高）",       attach, {.id = 400}},
+			{"自定义值", attach,
 				[this](const Input::Event &e)
 				{
-					pushAndShowNewCollectValueRangeInputView<float, 0, 99>(attachParams(), e, "Input 0 to 99.0", "",
+					pushAndShowNewCollectValueRangeInputView<float, 0, 99>(attachParams(), e, "输入 0 到 99.0", "",
 						[this](CollectTextInputView &, auto val)
 						{
 							val = 100. - val;
@@ -125,7 +125,7 @@ public:
 		},
 		diagonalSensitivity
 		{
-			"Diagonal Sensitivity", attach,
+			"斜向灵敏度", attach,
 			MenuId{elem.dPad()->diagonalSensitivity() * 1000.f},
 			diagonalSensitivityItems,
 			{
@@ -145,7 +145,7 @@ public:
 		},
 		state
 		{
-			"State", attach,
+			"状态", attach,
 			MenuId{elem.state},
 			stateItems,
 			{
@@ -158,7 +158,7 @@ public:
 		},
 		showBoundingArea
 		{
-			"Show Bounding Area", attach,
+			"显示边界区域", attach,
 			elem.dPad()->showBounds(),
 			[this](BoolMenuItem &item)
 			{
@@ -169,10 +169,10 @@ public:
 		},
 		remove
 		{
-			"Remove This D-Pad", attach,
+			"移除此方向键", attach,
 			[this](const Input::Event &e)
 			{
-				pushAndShowModal(makeView<YesNoAlertView>("Really remove this d-pad?",
+				pushAndShowModal(makeView<YesNoAlertView>("确定移除此方向键？",
 					YesNoAlertView::Delegates
 					{
 						.onYes = [this]
@@ -185,23 +185,23 @@ public:
 					}), e);
 			}
 		},
-		actionsHeading{"D-Pad Actions", attach},
+		actionsHeading{"方向键动作", attach},
 		actions
 		{
 			{
-				"Up", app().inputManager.toString(elem.dPad()->config.keys[0]), attach,
+				"上", app().inputManager.toString(elem.dPad()->config.keys[0]), attach,
 				[this](const Input::Event &e) { assignAction(0, e); }
 			},
 			{
-				"Right", app().inputManager.toString(elem.dPad()->config.keys[1]), attach,
+				"右", app().inputManager.toString(elem.dPad()->config.keys[1]), attach,
 				[this](const Input::Event &e) { assignAction(1, e); }
 			},
 			{
-				"Down", app().inputManager.toString(elem.dPad()->config.keys[2]), attach,
+				"下", app().inputManager.toString(elem.dPad()->config.keys[2]), attach,
 				[this](const Input::Event &e) { assignAction(2, e); }
 			},
 			{
-				"Left", app().inputManager.toString(elem.dPad()->config.keys[3]), attach,
+				"左", app().inputManager.toString(elem.dPad()->config.keys[3]), attach,
 				[this](const Input::Event &e) { assignAction(3, e); }
 			}
 		} {}
@@ -236,7 +236,7 @@ private:
 
 	void assignAction(int idx, const Input::Event &e)
 	{
-		auto multiChoiceView = makeViewWithName<TextTableView>("Assign Action", 16);
+		auto multiChoiceView = makeViewWithName<TextTableView>("指定动作", 16);
 		auto &app = this->app();
 		addCategories(app, elem, [&](const KeyCategory &cat)
 		{
@@ -261,17 +261,17 @@ public:
 	using OnChange = DelegateFunc<void()>;
 
 	ButtonElementConfigView(ViewAttachParams attach, OnChange onChange_, VController &vCtrl_, VControllerElement &elem_, VControllerButton &btn_):
-		TableView{"Edit Button", attach, item},
+		TableView{"编辑按键", attach, item},
 		vCtrl{vCtrl_},
 		elem{elem_},
 		btn{btn_},
 		onChange{onChange_},
 		key
 		{
-			"Action", app().inputManager.toString(btn_.key), attach,
+			"动作", app().inputManager.toString(btn_.key), attach,
 			[this](const Input::Event &e)
 			{
-				auto multiChoiceView = makeViewWithName<TextTableView>("Assign Action", 16);
+				auto multiChoiceView = makeViewWithName<TextTableView>("指定动作", 16);
 				auto &app = this->app();
 				addCategories(app, elem, [&](const KeyCategory &cat)
 				{
@@ -297,7 +297,7 @@ public:
 		},
 		turbo
 		{
-			"Turbo", attach,
+			"连发", attach,
 			bool(btn_.key.flags.turbo),
 			[this](BoolMenuItem &item)
 			{
@@ -309,7 +309,7 @@ public:
 		},
 		toggle
 		{
-			"Toggle", attach,
+			"切换", attach,
 			bool(btn_.key.flags.toggle),
 			[this](BoolMenuItem &item)
 			{
@@ -321,10 +321,10 @@ public:
 		},
 		remove
 		{
-			"Remove This Button", attach,
+			"移除此按键", attach,
 			[this](const Input::Event &e)
 			{
-				pushAndShowModal(makeView<YesNoAlertView>("Really remove this button?",
+				pushAndShowModal(makeView<YesNoAlertView>("确定移除此按键？",
 					YesNoAlertView::Delegates
 					{
 						.onYes = [this]
@@ -369,7 +369,7 @@ class ButtonGroupElementConfigView : public TableView, public EmuAppHelper
 {
 public:
 	ButtonGroupElementConfigView(ViewAttachParams attach, TouchConfigView &confView_, VController &vCtrl_, VControllerElement &elem_):
-		TableView{"Edit Buttons", attach, item},
+		TableView{"编辑按键", attach, item},
 		vCtrl{vCtrl_},
 		elem{elem_},
 		confView{confView_},
@@ -381,7 +381,7 @@ public:
 		},
 		state
 		{
-			"State", attach,
+			"状态", attach,
 			MenuId{elem.state},
 			stateItems,
 			{
@@ -402,7 +402,7 @@ public:
 		},
 		rowSize
 		{
-			"Buttons Per Row", attach,
+			"每行按键数", attach,
 			MenuId{elem.rowSize()},
 			rowSizeItems,
 			{
@@ -419,10 +419,10 @@ public:
 			{"2mm", attach, {.id = 2}},
 			{"3mm", attach, {.id = 3}},
 			{"4mm", attach, {.id = 4}},
-			{"Custom Value", attach,
+			{"自定义值", attach,
 				[this](const Input::Event &e)
 				{
-					pushAndShowNewCollectValueRangeInputView<int, 0, 8>(attachParams(), e, "Input 0 to 8", "",
+					pushAndShowNewCollectValueRangeInputView<int, 0, 8>(attachParams(), e, "输入 0 到 8", "",
 						[this](CollectTextInputView &, auto val)
 						{
 							elem.buttonGroup()->setSpacing(val, window());
@@ -437,7 +437,7 @@ public:
 		},
 		space
 		{
-			"Spacing", attach,
+			"间距", attach,
 			MenuId{elem.buttonGroup() ? elem.buttonGroup()->spacing() : 0},
 			spaceItems,
 			{
@@ -464,7 +464,7 @@ public:
 		},
 		stagger
 		{
-			"Stagger", attach,
+			"错位", attach,
 			MenuId{elem.buttonGroup() ? elem.buttonGroup()->stagger() : 0},
 			staggerItems,
 			{
@@ -481,9 +481,9 @@ public:
 			{touchCtrlExtraBtnSizeMenuName[1], attach, {.id = touchCtrlExtraBtnSizeMenuVal[1]}},
 			{touchCtrlExtraBtnSizeMenuName[2], attach, {.id = touchCtrlExtraBtnSizeMenuVal[2]}},
 			{touchCtrlExtraBtnSizeMenuName[3], attach, {.id = touchCtrlExtraBtnSizeMenuVal[3]}},
-			{"Custom Value", attach, [this](const Input::Event &e)
+			{"自定义值", attach, [this](const Input::Event &e)
 				{
-					pushAndShowNewCollectValueRangeInputView<int, 0, 30>(attachParams(), e, "Input 0 to 30", "",
+					pushAndShowNewCollectValueRangeInputView<int, 0, 30>(attachParams(), e, "输入 0 到 30", "",
 						[this](CollectTextInputView &, auto val)
 						{
 							elem.buttonGroup()->layout.xPadding = val;
@@ -498,7 +498,7 @@ public:
 		},
 		extraXSize
 		{
-			"Extended H Bounds", attach,
+			"扩展水平边界", attach,
 			MenuId{elem.buttonGroup() ? elem.buttonGroup()->layout.xPadding : 0},
 			extraXSizeItems,
 			{
@@ -522,9 +522,9 @@ public:
 			{touchCtrlExtraBtnSizeMenuName[1], attach, {.id = touchCtrlExtraBtnSizeMenuVal[1]}},
 			{touchCtrlExtraBtnSizeMenuName[2], attach, {.id = touchCtrlExtraBtnSizeMenuVal[2]}},
 			{touchCtrlExtraBtnSizeMenuName[3], attach, {.id = touchCtrlExtraBtnSizeMenuVal[3]}},
-			{"Custom Value", attach, [this](const Input::Event &e)
+			{"自定义值", attach, [this](const Input::Event &e)
 				{
-					pushAndShowNewCollectValueRangeInputView<int, 0, 30>(attachParams(), e, "Input 0 to 30", "",
+					pushAndShowNewCollectValueRangeInputView<int, 0, 30>(attachParams(), e, "输入 0 到 30", "",
 						[this](CollectTextInputView &, auto val)
 						{
 							elem.buttonGroup()->layout.yPadding = val;
@@ -539,7 +539,7 @@ public:
 		},
 		extraYSize
 		{
-			"Extended V Bounds", attach,
+			"扩展垂直边界", attach,
 			MenuId{elem.buttonGroup() ? elem.buttonGroup()->layout.yPadding : 0},
 			extraYSizeItems,
 			{
@@ -559,7 +559,7 @@ public:
 		},
 		showBoundingArea
 		{
-			"Show Bounding Area", attach,
+			"显示边界区域", attach,
 			elem.buttonGroup() ? elem.buttonGroup()->showsBounds() : false,
 			[this](BoolMenuItem &item)
 			{
@@ -570,10 +570,10 @@ public:
 		},
 		add
 		{
-			"Add Button To This Group", attach,
+			"向此组添加按键", attach,
 			[this](const Input::Event &e)
 			{
-				auto multiChoiceView = makeViewWithName<TextTableView>("Add Button", 16);
+				auto multiChoiceView = makeViewWithName<TextTableView>("添加按键", 16);
 				auto &app = this->app();
 				addCategories(app, elem, [&](const KeyCategory &cat)
 				{
@@ -596,10 +596,10 @@ public:
 		},
 		remove
 		{
-			"Remove This Button Group", attach,
+			"移除此按键组", attach,
 			[this](const Input::Event &e)
 			{
-				pushAndShowModal(makeView<YesNoAlertView>("Really remove this button group?",
+				pushAndShowModal(makeView<YesNoAlertView>("确定移除此按键组？",
 					YesNoAlertView::Delegates
 					{
 						.onYes = [this]
@@ -612,7 +612,7 @@ public:
 					}), e);
 			}
 		},
-		buttonsHeading{"Buttons In Group", attach}
+		buttonsHeading{"组内按键", attach}
 	{
 		reloadItems();
 	}
@@ -691,7 +691,7 @@ class AddNewButtonView : public TableView, public EmuAppHelper
 {
 public:
 	AddNewButtonView(ViewAttachParams attach, TouchConfigView &confView_, VController &vCtrl_):
-		TableView{"Add New Button Group", attach, buttons},
+		TableView{"添加新按键组", attach, buttons},
 		vCtrl{vCtrl_},
 		confView{confView_}
 	{
@@ -750,17 +750,17 @@ void TouchConfigView::refreshTouchConfigMenu()
 }
 
 TouchConfigView::TouchConfigView(ViewAttachParams attach, VController &vCtrl):
-	TableView{"On-screen Input Setup", attach, item},
+	TableView{"屏幕虚拟按键设置", attach, item},
 	vController{vCtrl},
 	touchCtrlItem
 	{
-		{"Off",  attach, {.id = VControllerVisibility::OFF}},
-		{"On",   attach, {.id = VControllerVisibility::ON}},
-		{"Auto", attach, {.id = VControllerVisibility::AUTO}}
+		{"关",  attach, {.id = VControllerVisibility::OFF}},
+		{"开",   attach, {.id = VControllerVisibility::ON}},
+		{"自动", attach, {.id = VControllerVisibility::AUTO}}
 	},
 	touchCtrl
 	{
-		"Use Virtual Gamepad", attach,
+		"使用虚拟手柄", attach,
 		int(vCtrl.gamepadControlsVisibility()),
 		touchCtrlItem,
 		{
@@ -783,7 +783,7 @@ TouchConfigView::TouchConfigView(ViewAttachParams attach, VController &vCtrl):
 	},
 	player
 	{
-		"Virtual Gamepad Player", attach,
+		"虚拟手柄玩家", attach,
 		int(vCtrl.inputPlayer()),
 		playerItems,
 		{
@@ -802,10 +802,10 @@ TouchConfigView::TouchConfigView(ViewAttachParams attach, VController &vCtrl):
 		{"12mm",  attach, {.id = 1200}},
 		{"14mm",  attach, {.id = 1400}},
 		{"15mm",  attach, {.id = 1500}},
-		{"Custom Value", attach,
+		{"自定义值", attach,
 			[this](const Input::Event &e)
 			{
-				pushAndShowNewCollectValueRangeInputView<float, 3, 30>(attachParams(), e, "Input 3.0 to 30.0", "",
+				pushAndShowNewCollectValueRangeInputView<float, 3, 30>(attachParams(), e, "输入 3.0 到 30.0", "",
 					[this](CollectTextInputView &, auto val)
 					{
 						int scaledIntVal = val * 100.0;
@@ -820,7 +820,7 @@ TouchConfigView::TouchConfigView(ViewAttachParams attach, VController &vCtrl):
 	},
 	size
 	{
-		"Button Size", attach,
+		"按键大小", attach,
 		MenuId{vController.buttonSize()},
 		sizeItem,
 		{
@@ -834,7 +834,7 @@ TouchConfigView::TouchConfigView(ViewAttachParams attach, VController &vCtrl):
 	},
 	vibrate
 	{
-		"Vibration", attach,
+		"震动", attach,
 		vController.vibrateOnTouchInput(),
 		[this](BoolMenuItem &item)
 		{
@@ -843,7 +843,7 @@ TouchConfigView::TouchConfigView(ViewAttachParams attach, VController &vCtrl):
 	},
 	showOnTouch
 	{
-		"Show Gamepad If Screen Touched", attach,
+		"触摸屏幕时显示手柄", attach,
 		vController.showOnTouchInput(),
 		[this](BoolMenuItem &item)
 		{
@@ -852,7 +852,7 @@ TouchConfigView::TouchConfigView(ViewAttachParams attach, VController &vCtrl):
 	},
 	highlightPushedButtons
 	{
-		"Highlight Pushed Buttons", attach,
+		"高亮按下的按键", attach,
 		vController.highlightPushedButtons,
 		[this](BoolMenuItem &item)
 		{
@@ -870,7 +870,7 @@ TouchConfigView::TouchConfigView(ViewAttachParams attach, VController &vCtrl):
 	},
 	alpha
 	{
-		"Blend Amount", attach,
+		"混合量", attach,
 		MenuId{vController.buttonAlpha()},
 		alphaItem,
 		{
@@ -879,7 +879,7 @@ TouchConfigView::TouchConfigView(ViewAttachParams attach, VController &vCtrl):
 	},
 	btnPlace
 	{
-		"Set Button Positions", attach,
+		"设置按键位置", attach,
 		[this](const Input::Event &e)
 		{
 			pushAndShowModal(makeView<PlaceVControlsView>(vController), e);
@@ -887,7 +887,7 @@ TouchConfigView::TouchConfigView(ViewAttachParams attach, VController &vCtrl):
 	},
 	placeVideo
 	{
-		"Set Video Position", attach,
+		"设置画面位置", attach,
 		[this](const Input::Event &e)
 		{
 			if(!system().hasContent())
@@ -897,7 +897,7 @@ TouchConfigView::TouchConfigView(ViewAttachParams attach, VController &vCtrl):
 	},
 	addButton
 	{
-		"Add New Button Group", attach,
+		"添加新按键组", attach,
 		[this](const Input::Event &e)
 		{
 			pushAndShow(makeView<AddNewButtonView>(*this, vController), e);
@@ -905,7 +905,7 @@ TouchConfigView::TouchConfigView(ViewAttachParams attach, VController &vCtrl):
 	},
 	allowButtonsPastContentBounds
 	{
-		"Allow Buttons In Display Cutout Area", attach,
+		"允许按键位于刘海/挖孔区域", attach,
 		vController.allowButtonsPastContentBounds(),
 		[this](BoolMenuItem &item)
 		{
@@ -915,10 +915,10 @@ TouchConfigView::TouchConfigView(ViewAttachParams attach, VController &vCtrl):
 	},
 	resetEmuPositions
 	{
-		"Reset Emulator Button Positions", attach,
+		"重置模拟器按键位置", attach,
 		[this](const Input::Event &e)
 		{
-			pushAndShowModal(makeView<YesNoAlertView>("Reset buttons to default positions?",
+			pushAndShowModal(makeView<YesNoAlertView>("重置按键到默认位置？",
 				YesNoAlertView::Delegates
 				{
 					.onYes = [this]
@@ -931,10 +931,10 @@ TouchConfigView::TouchConfigView(ViewAttachParams attach, VController &vCtrl):
 	},
 	resetEmuGroups
 	{
-		"Reset Emulator Button Groups", attach,
+		"重置模拟器按键组", attach,
 		[this](const Input::Event &e)
 		{
-			pushAndShowModal(makeView<YesNoAlertView>("Reset buttons groups to default?",
+			pushAndShowModal(makeView<YesNoAlertView>("重置按键组到默认？",
 				YesNoAlertView::Delegates
 				{
 					.onYes = [this]
@@ -948,10 +948,10 @@ TouchConfigView::TouchConfigView(ViewAttachParams attach, VController &vCtrl):
 	},
 	resetUIPositions
 	{
-		"Reset UI Positions", attach,
+		"重置界面按键位置", attach,
 		[this](const Input::Event &e)
 		{
-			pushAndShowModal(makeView<YesNoAlertView>("Reset buttons to default positions?",
+			pushAndShowModal(makeView<YesNoAlertView>("重置按键到默认位置？",
 				YesNoAlertView::Delegates
 				{
 					.onYes = [this]
@@ -964,10 +964,10 @@ TouchConfigView::TouchConfigView(ViewAttachParams attach, VController &vCtrl):
 	},
 	resetUIGroups
 	{
-		"Reset UI Groups", attach,
+		"重置界面按键组", attach,
 		[this](const Input::Event &e)
 		{
-			pushAndShowModal(makeView<YesNoAlertView>("Reset buttons groups to default?",
+			pushAndShowModal(makeView<YesNoAlertView>("重置按键组到默认？",
 				YesNoAlertView::Delegates
 				{
 					.onYes = [this]
@@ -981,15 +981,15 @@ TouchConfigView::TouchConfigView(ViewAttachParams attach, VController &vCtrl):
 	},
 	devButtonsHeading
 	{
-		"Emulator Button Groups", attach
+		"模拟器按键组", attach
 	},
 	uiButtonsHeading
 	{
-		"UI Button Groups", attach
+		"界面按键组", attach
 	},
 	otherHeading
 	{
-		"Other Options", attach
+		"其他选项", attach
 	}
 {
 	reloadItems();

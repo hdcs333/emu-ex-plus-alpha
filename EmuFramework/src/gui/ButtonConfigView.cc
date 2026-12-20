@@ -62,10 +62,10 @@ ButtonConfigView::ButtonConfigView(ViewAttachParams attach, InputManagerView &ro
 	rootIMView{rootIMView_},
 	reset
 	{
-		"Unbind All", attach,
+		"全部解绑", attach,
 		[this](const Input::Event &e)
 		{
-			pushAndShowModal(makeView<YesNoAlertView>("Really unbind all keys in this category?",
+			pushAndShowModal(makeView<YesNoAlertView>("确定解绑此分类的所有按键？",
 				YesNoAlertView::Delegates
 				{
 					.onYes = [this]
@@ -82,10 +82,10 @@ ButtonConfigView::ButtonConfigView(ViewAttachParams attach, InputManagerView &ro
 	},
 	resetDefaults
 	{
-		"Reset Defaults", attach,
+		"恢复默认", attach,
 		[this](const Input::Event &e)
 		{
-			pushAndShowModal(makeView<YesNoAlertView>("Really reset all keys in this category to defaults?",
+			pushAndShowModal(makeView<YesNoAlertView>("确定将此分类的所有按键恢复默认？",
 				YesNoAlertView::Delegates
 				{
 					.onYes = [this]
@@ -190,8 +190,8 @@ void ButtonConfigSetView::initPointerUI()
 	if(pointerUIIsInit())
 		return;
 	log.info("init pointer UI elements");
-	unbind = {renderer().mainTask, "Unbind", &defaultFace()};
-	cancel = {renderer().mainTask, "Cancel", &defaultFace()};
+	unbind = {renderer().mainTask, "解绑", &defaultFace()};
+	cancel = {renderer().mainTask, "取消", &defaultFace()};
 	unbindB.x2 = 1;
 }
 
@@ -265,7 +265,7 @@ bool ButtonConfigSetView::inputEvent(const Input::Event& e, ViewInputEventParams
 					{
 						savedDev = d;
 						app().postMessage(7, false,
-							std::format("You pushed a key from device:\n{}\nPush another from it to open its config menu",
+							std::format("你按下了设备上的按键：\n{}\n再按一次该设备的按键以打开其配置菜单",
 							inputDevData(*d).displayName));
 						postDraw();
 					}
@@ -327,9 +327,9 @@ void ButtonConfigSetView::draw(Gfx::RendererCommands&__restrict__ cmds, ViewDraw
 void ButtonConfigSetView::onAddedToController(ViewController *, const Input::Event &e)
 {
 	if(e.motionEvent())
-		text.resetString(std::format("Push up to 3 keys, release any to set:\n{}", actionStr));
+		text.resetString(std::format("最多按 3 个键，松开任意一个来设置：\n{}", actionStr));
 	else
-		text.resetString(std::format("Push up to 3 keys, release any to set:\n{}\n\nTo unbind:\nQuickly push [Left] key twice in previous menu", actionStr));
+		text.resetString(std::format("最多按 3 个键，松开任意一个来设置：\n{}\n\n要解绑：\n在上一菜单快速连按两次 [Left] 键", actionStr));
 	if(e.motionEvent())
 	{
 		initPointerUI();

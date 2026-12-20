@@ -43,12 +43,12 @@ static void onScanStatus(EmuApp &app, BluetoothScanState status, int arg);
 template <class ViewT>
 static void handledFailedBTAdapterInit(ViewT& view, [[maybe_unused]] ViewAttachParams attach, [[maybe_unused]] const Input::Event& e)
 {
-	view.app().postErrorMessage("Unable to initialize Bluetooth adapter");
+	view.app().postErrorMessage("无法初始化蓝牙适配器");
 	if constexpr(Config::Bluetooth::driver == Config::Bluetooth::Driver::Btstack)
 	{
 		if(!FS::exists("/var/lib/dpkg/info/ch.ringwald.btstack.list"))
 		{
-			view.pushAndShowModal(std::make_unique<YesNoAlertView>(attach, "BTstack not found, open Cydia and install?",
+			view.pushAndShowModal(std::make_unique<YesNoAlertView>(attach, "未找到 BTstack，要打开 Cydia 安装吗？",
 				YesNoAlertView::Delegates
 				{
 					.onYes = [](View &v){ v.appContext().openURL("cydia://package/ch.ringwald.btstack"); }
@@ -61,7 +61,7 @@ MainMenuView::MainMenuView(ViewAttachParams attach, bool customMenu):
 	TableView{AppMeta::mainViewName, attach, item},
 	loadGame
 	{
-		"Open Content", attach,
+		"打开游戏", attach,
 		[this](const Input::Event &e)
 		{
 			pushAndShow(FilePicker::forLoading(attachParams(), e), e, false);
@@ -69,7 +69,7 @@ MainMenuView::MainMenuView(ViewAttachParams attach, bool customMenu):
 	},
 	systemActions
 	{
-		"System Actions", attach,
+		"系统动作", attach,
 		[this](const Input::Event &e)
 		{
 			if(!system().hasContent())
@@ -79,7 +79,7 @@ MainMenuView::MainMenuView(ViewAttachParams attach, bool customMenu):
 	},
 	recentGames
 	{
-		"Recent Content", attach,
+		"最近玩过", attach,
 		[this](const Input::Event &e)
 		{
 			if(app().recentContent.size())
@@ -90,7 +90,7 @@ MainMenuView::MainMenuView(ViewAttachParams attach, bool customMenu):
 	},
 	bundledGames
 	{
-		"Bundled Content", attach,
+		"内置内容", attach,
 		[this](const Input::Event &e)
 		{
 			pushAndShow(makeView<BundledGamesView>(), e);
@@ -98,7 +98,7 @@ MainMenuView::MainMenuView(ViewAttachParams attach, bool customMenu):
 	},
 	options
 	{
-		"Options", attach,
+		"选项", attach,
 		[this](const Input::Event &e)
 		{
 			pushAndShow(makeView<OptionCategoryView>(), e);
@@ -106,7 +106,7 @@ MainMenuView::MainMenuView(ViewAttachParams attach, bool customMenu):
 	},
 	onScreenInputManager
 	{
-		"On-screen Input Setup", attach,
+		"屏幕虚拟按键设置", attach,
 		[this](const Input::Event &e)
 		{
 			pushAndShow(makeView<TouchConfigView>(app().defaultVController()), e);
@@ -114,7 +114,7 @@ MainMenuView::MainMenuView(ViewAttachParams attach, bool customMenu):
 	},
 	inputManager
 	{
-		"Key/Gamepad Input Setup", attach,
+		"按键/手柄输入设置", attach,
 		[this](const Input::Event &e)
 		{
 			pushAndShow(makeView<InputManagerView>(app().inputManager), e);
@@ -122,7 +122,7 @@ MainMenuView::MainMenuView(ViewAttachParams attach, bool customMenu):
 	},
 	benchmark
 	{
-		"Benchmark Content", attach,
+		"游戏基准测试", attach,
 		[this](const Input::Event &e)
 		{
 			pushAndShow(FilePicker::forBenchmarking(attachParams(), e), e, false);
@@ -130,7 +130,7 @@ MainMenuView::MainMenuView(ViewAttachParams attach, bool customMenu):
 	},
 	scanWiimotes
 	{
-		"Scan for Wiimotes/iCP/JS1", attach,
+		"搜索 Wiimotes/iCP/JS1", attach,
 		[this](const Input::Event &e)
 		{
 			app().bluetoothAdapter.openDefault();
@@ -142,11 +142,11 @@ MainMenuView::MainMenuView(ViewAttachParams attach, bool customMenu):
 						onScanStatus(app(), status, arg);
 					}))
 				{
-					app().postMessage(4, false, "Starting Scan...\n(see website for device-specific help)");
+					app().postMessage(4, false, "开始扫描...\n（设备专属帮助见网站）");
 				}
 				else
 				{
-					app().postMessage(1, false, "Still scanning");
+					app().postMessage(1, false, "正在扫描");
 				}
 			}
 			else
@@ -158,26 +158,26 @@ MainMenuView::MainMenuView(ViewAttachParams attach, bool customMenu):
 	},
 	bluetoothDisconnect
 	{
-		"Disconnect Bluetooth", attach,
+		"断开蓝牙连接", attach,
 		[this](const Input::Event &e)
 		{
 			auto devConnected = Bluetooth::devsConnected(appContext());
 			if(devConnected)
 			{
-				pushAndShowModal(makeView<YesNoAlertView>(std::format("Really disconnect {} Bluetooth device(s)?", devConnected),
+				pushAndShowModal(makeView<YesNoAlertView>(std::format("确定断开 {} 个蓝牙设备？", devConnected),
 					YesNoAlertView::Delegates{.onYes = [this]{ app().closeBluetoothConnections(); }}), e);
 			}
 		}
 	},
 	acceptPS3ControllerConnection
 	{
-		"Scan for PS3 Controller", attach,
+		"搜索 PS3 手柄", attach,
 		[this](const Input::Event &e)
 		{
 			app().bluetoothAdapter.openDefault();
 			if(app().bluetoothAdapter.isOpen())
 			{
-				app().postMessage(4, "Prepare to push the PS button");
+				app().postMessage(4, "准备好后按 PS 键");
 				auto startedScan = Bluetooth::listenForDevices(appContext(), app().bluetoothAdapter,
 					[this](BluetoothAdapter&, BluetoothScanState status, int arg)
 					{
@@ -188,12 +188,12 @@ MainMenuView::MainMenuView(ViewAttachParams attach, bool customMenu):
 								app().postErrorMessage(Config::envIsLinux ? 8 : 2,
 									Config::envIsLinux ?
 										"Unable to register server, make sure this executable has cap_net_bind_service enabled and bluetoothd isn't running" :
-										"Bluetooth setup failed");
+										"蓝牙设置失败");
 								break;
 							}
 							case BluetoothScanState::Complete:
 							{
-								app().postMessage(4, "Push the PS button on your controller\n(see website for pairing help)");
+								app().postMessage(4, "按手柄上的 PS 键\n（配对帮助见网站）");
 								break;
 							}
 							default: onScanStatus(app(), status, arg);
@@ -201,7 +201,7 @@ MainMenuView::MainMenuView(ViewAttachParams attach, bool customMenu):
 					});
 				if(!startedScan)
 				{
-					app().postMessage(1, "Still scanning");
+					app().postMessage(1, "正在扫描");
 				}
 			}
 			else
@@ -213,7 +213,7 @@ MainMenuView::MainMenuView(ViewAttachParams attach, bool customMenu):
 	},
 	about
 	{
-		"About", attach,
+		"关于", attach,
 		[this](const Input::Event &e)
 		{
 			pushAndShow(makeView<CreditsView>(AppMeta::creditsViewStr), e);
@@ -221,7 +221,7 @@ MainMenuView::MainMenuView(ViewAttachParams attach, bool customMenu):
 	},
 	exitApp
 	{
-		"Exit", attach,
+		"退出", attach,
 		[this]()
 		{
 			appContext().exit();
@@ -242,28 +242,28 @@ static void onScanStatus(EmuApp &app, BluetoothScanState status, int arg)
 		{
 			if(Config::envIsIOS)
 			{
-				app.postErrorMessage("BTstack power on failed, make sure the iOS Bluetooth stack is not active");
+				app.postErrorMessage("BTstack 启动失败，请确认 iOS 蓝牙栈未启用");
 			}
 			break;
 		}
 		case BluetoothScanState::Failed:
 		{
-			app.postErrorMessage("Scan failed");
+			app.postErrorMessage("扫描失败");
 			break;
 		}
 		case BluetoothScanState::NoDevs:
 		{
-			app.postMessage("No devices found");
+			app.postMessage("未发现设备");
 			break;
 		}
 		case BluetoothScanState::Processing:
 		{
-			app.postMessage(2, 0, std::format("Checking {} device(s)...", arg));
+			app.postMessage(2, 0, std::format("正在检查 {} 个设备...", arg));
 			break;
 		}
 		case BluetoothScanState::NameFailed:
 		{
-			app.postErrorMessage("Failed reading a device name");
+			app.postErrorMessage("读取设备名称失败");
 			break;
 		}
 		case BluetoothScanState::Complete:
@@ -271,19 +271,19 @@ static void onScanStatus(EmuApp &app, BluetoothScanState status, int arg)
 			int devs = Bluetooth::pendingDevs();
 			if(devs)
 			{
-				app.postMessage(2, 0, std::format("Connecting to {} device(s)...", devs));
+				app.postMessage(2, 0, std::format("正在连接 {} 个设备...", devs));
 				Bluetooth::connectPendingDevs(app.bluetoothAdapter);
 			}
 			else
 			{
-				app.postMessage("Scan complete, no recognized devices");
+				app.postMessage("扫描完成，未发现可识别的设备");
 			}
 			break;
 		}
 		case BluetoothScanState::Cancelled: break;
 		/*case BluetoothScanState::SocketOpenFailed:
 		{
-			app.postErrorMessage("Failed opening a Bluetooth connection");
+			app.postErrorMessage("打开蓝牙连接失败");
 		}*/
 	}
 };
@@ -335,7 +335,7 @@ void MainMenuView::reloadItems()
 OptionCategoryView::OptionCategoryView(ViewAttachParams attach):
 	TableView
 	{
-		"Options",
+		"选项",
 		attach,
 		[this](ItemMessage msg) -> ItemReply
 		{
@@ -349,14 +349,14 @@ OptionCategoryView::OptionCategoryView(ViewAttachParams attach):
 	subConfig
 	{
 		{
-			"Frame Timing", attach,
+			"帧时序", attach,
 			[this](const Input::Event &e)
 			{
 				pushAndShow(makeView<FrameTimingView>(), e);
 			}
 		},
 		{
-			"Video", attach,
+			"视频", attach,
 			[this](const Input::Event &e)
 			{
 				pushAndShow(app().makeView(attachParams(), EmuApp::ViewID::VIDEO_OPTIONS), e);
@@ -370,28 +370,28 @@ OptionCategoryView::OptionCategoryView(ViewAttachParams attach):
 			}
 		},
 		{
-			"System", attach,
+			"制式", attach,
 			[this](const Input::Event &e)
 			{
 				pushAndShow(app().makeView(attachParams(), EmuApp::ViewID::SYSTEM_OPTIONS), e);
 			}
 		},
 		{
-			"File Paths", attach,
+			"文件路径", attach,
 			[this](const Input::Event &e)
 			{
 				pushAndShow(app().makeView(attachParams(), EmuApp::ViewID::FILE_PATH_OPTIONS), e);
 			}
 		},
 		{
-			"GUI", attach,
+			"界面", attach,
 			[this](const Input::Event &e)
 			{
 				pushAndShow(app().makeView(attachParams(), EmuApp::ViewID::GUI_OPTIONS), e);
 			}
 		},
 		{
-			"Online Documentation", attach,
+			"在线文档", attach,
 			[this]
 			{
 				appContext().openURL("https://www.explusalpha.com/contents/emuex/documentation");
@@ -403,7 +403,7 @@ OptionCategoryView::OptionCategoryView(ViewAttachParams attach):
 	{
 		subConfig[lastIndex(subConfig)] =
 		{
-			"Beta Testing Opt-in/out", attach,
+			"加入/退出测试版", attach,
 			[this]()
 			{
 				appContext().openURL(std::format("https://play.google.com/apps/testing/{}", ApplicationMeta::id));

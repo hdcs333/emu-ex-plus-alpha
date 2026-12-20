@@ -82,7 +82,7 @@ bool AutosaveManager::load(AutosaveActionSource src, LoadAutosaveMode mode)
 	catch(std::exception &err)
 	{
 		if(!hasWriteAccessToDir(system().contentSaveDirectory()))
-			app.postErrorMessage(8, "Save folder inaccessible, please set it in Options➔File Paths➔Saves");
+			app.postErrorMessage(8, "存档文件夹不可访问，请到 选项➔文件路径➔存档 中设置");
 		else
 			app.postErrorMessage(4, err.what());
 		return false;
@@ -96,7 +96,7 @@ bool AutosaveManager::saveState()
 	auto state = app.saveState();
 	if(stateIO.write(state.span(), 0).bytes != ssize_t(state.size()))
 	{
-		app.postErrorMessage(4, "Error writing autosave state");
+		app.postErrorMessage(4, "写入自动存档出错");
 		return false;
 	}
 	return true;
@@ -112,7 +112,7 @@ bool AutosaveManager::loadState()
 	}
 	catch(std::exception &err)
 	{
-		app.postErrorMessage(4, std::format("Error loading autosave state:\n{}", err.what()));
+		app.postErrorMessage(4, std::format("读取自动存档出错：\n{}", err.what()));
 		return false;
 	}
 }
@@ -168,9 +168,9 @@ bool AutosaveManager::deleteSlot(std::string_view name)
 std::string AutosaveManager::slotFullName() const
 {
 	if(autoSaveSlot == noAutosaveName)
-		return "No Save";
+		return "不保存";
 	else if(autoSaveSlot.empty())
-		return "Main";
+		return "主";
 	else
 		return autoSaveSlot;
 }

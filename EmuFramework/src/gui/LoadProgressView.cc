@@ -24,7 +24,7 @@ constexpr SystemLogger log{"LoadProgressView"};
 LoadProgressView::LoadProgressView(ViewAttachParams attach, const Input::Event &e, EmuApp::CreateSystemCompleteDelegate onComplete):
 	View{attach},
 	onComplete{onComplete},
-	text{attach.rendererTask, "Loading...", &attach.viewManager.defaultFace},
+	text{attach.rendererTask, "正在加载...", &attach.viewManager.defaultFace},
 	progessBarQuads{attach.rendererTask, {.size = 1}},
 	originalEvent{e}
 {
@@ -69,7 +69,7 @@ LoadProgressView::LoadProgressView(ViewAttachParams attach, const Input::Event &
 							case -1: // no string
 								break;
 							case 0: // default string
-								setLabel("Loading...");
+								setLabel("正在加载...");
 								break;
 							default: // custom string
 							{

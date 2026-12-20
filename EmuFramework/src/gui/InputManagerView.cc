@@ -26,12 +26,12 @@ namespace EmuEx
 {
 
 constexpr SystemLogger log{"InputManagerView"};
-constexpr auto confirmDeleteDeviceSettingsStr = "Delete device settings from the configuration file? Any key profiles in use are kept";
-constexpr auto confirmDeleteProfileStr = "Delete profile from the configuration file? Devices using it will revert to their default profile";
+constexpr auto confirmDeleteDeviceSettingsStr = "从配置文件删除设备设置？使用中的按键配置会保留";
+constexpr auto confirmDeleteProfileStr = "从配置文件删除配置？使用它的设备会恢复默认配置";
 
 IdentInputDeviceView::IdentInputDeviceView(ViewAttachParams attach):
 	View(attach),
-	text{attach.rendererTask, "Push a key on any input device enter its configuration menu", &defaultFace()},
+	text{attach.rendererTask, "按任意输入设备上的按键进入其设置菜单", &defaultFace()},
 	quads{attach.rendererTask, {.size = 1}} {}
 
 void IdentInputDeviceView::place()
@@ -81,17 +81,17 @@ void IdentInputDeviceView::draw(Gfx::RendererCommands&__restrict__ cmds, ViewDra
 
 InputManagerView::InputManagerView(ViewAttachParams attach,
 	InputManager &inputManager_):
-	TableView{"Key/Gamepad Input Setup", attach, item},
+	TableView{"按键/手柄输入设置", attach, item},
 	inputManager{inputManager_},
 	deleteDeviceConfig
 	{
-		"Delete Saved Device Settings", attach,
+		"删除已保存的设备设置", attach,
 		[this](TextMenuItem &item, View &, const Input::Event &e)
 		{
 			auto &savedDevConfigs = inputManager.savedDevConfigs;
 			if(!savedDevConfigs.size())
 			{
-				app().postMessage("No saved device settings");
+				app().postMessage("没有已保存的设备设置");
 				return;
 			}
 			auto multiChoiceView = makeViewWithName<TextTableView>(item, savedDevConfigs.size());
@@ -116,13 +116,13 @@ InputManagerView::InputManagerView(ViewAttachParams attach,
 	},
 	deleteProfile
 	{
-		"Delete Saved Key Profile", attach,
+		"删除已保存的按键配置", attach,
 		[this](TextMenuItem &item, View &, const Input::Event &e)
 		{
 			auto &customKeyConfigs = inputManager.customKeyConfigs;
 			if(!customKeyConfigs.size())
 			{
-				app().postMessage("No saved profiles");
+				app().postMessage("没有已保存的配置");
 				return;
 			}
 			auto multiChoiceView = makeViewWithName<TextTableView>(item, customKeyConfigs.size());
@@ -148,7 +148,7 @@ InputManagerView::InputManagerView(ViewAttachParams attach,
 	},
 	rescanOSDevices
 	{
-		"Re-scan OS Input Devices", attach,
+		"重新扫描系统输入设备", attach,
 		[this]
 		{
 			appContext().enumInputDevices();
@@ -159,12 +159,12 @@ InputManagerView::InputManagerView(ViewAttachParams attach,
 				if(e->map() == Input::Map::SYSTEM)
 					devices++;
 			}
-			app().postMessage(2, false, std::format("{} OS devices present", devices));
+			app().postMessage(2, false, std::format("已检测到 {} 个系统输入设备", devices));
 		}
 	},
 	identDevice
 	{
-		"Auto-detect Device To Setup", attach,
+		"自动检测要设置的设备", attach,
 		[this](const Input::Event &e)
 		{
 			auto identView = makeView<IdentInputDeviceView>();
@@ -182,7 +182,7 @@ InputManagerView::InputManagerView(ViewAttachParams attach,
 	},
 	generalOptions
 	{
-		"General Options", attach,
+		"通用选项", attach,
 		[this](const Input::Event &e)
 		{
 			pushAndShow(makeView<InputManagerOptionsView>(), e);
@@ -190,7 +190,7 @@ InputManagerView::InputManagerView(ViewAttachParams attach,
 	},
 	deviceListHeading
 	{
-		"Individual Device Settings", attach,
+		"单个设备设置", attach,
 	}
 {
 	inputManager.onUpdateDevices = [this]()
@@ -260,17 +260,17 @@ void InputManagerView::pushAndShowDeviceView(const Input::Device &dev, const Inp
 }
 
 InputManagerOptionsView::InputManagerOptionsView(ViewAttachParams attach):
-	TableView{"General Input Options", attach, item},
+	TableView{"通用输入选项", attach, item},
 	mogaInputSystem
 	{
-		"MOGA Controller Support", attach,
+		"MOGA 手柄支持", attach,
 		app().mogaManagerIsActive(),
 		[this](BoolMenuItem &item)
 		{
 			if(!app().mogaManagerIsActive() && !appContext().packageIsInstalled("com.bda.pivot.mogapgp"))
 			{
-				app().postMessage(8, "Install the MOGA Pivot app from Google Play to use your MOGA Pocket. "
-					"For MOGA Pro or newer, set switch to mode B and pair in the Android Bluetooth settings app instead.");
+				app().postMessage(8, "从 Google Play 安装 MOGA Pivot 应用以使用 MOGA Pocket。"
+					"对于 MOGA Pro 或更新型号，请将开关拨到 B 模式，并在 Android 蓝牙设置中配对。");
 				return;
 			}
 			app().setMogaManagerActive(item.flipBoolValue(*this), true);
@@ -278,7 +278,7 @@ InputManagerOptionsView::InputManagerOptionsView(ViewAttachParams attach):
 	},
 	notifyDeviceChange
 	{
-		"Notify If Devices Change", attach,
+		"设备变化时通知", attach,
 		app().notifyOnInputDeviceChange,
 		[this](BoolMenuItem &item)
 		{
@@ -287,11 +287,11 @@ InputManagerOptionsView::InputManagerOptionsView(ViewAttachParams attach):
 	},
 	bluetoothHeading
 	{
-		"In-app Bluetooth Options", attach,
+		"应用内蓝牙选项", attach,
 	},
 	keepBtActive
 	{
-		"Keep Connections In Background", attach,
+		"后台保持连接", attach,
 		app().keepBluetoothActive,
 		[this](BoolMenuItem &item)
 		{
@@ -308,7 +308,7 @@ InputManagerOptionsView::InputManagerOptionsView(ViewAttachParams attach):
 	},
 	btScanSecs
 	{
-		"Scan Time", attach,
+		"扫描时间", attach,
 		MenuId{app().bluetoothAdapter.scanSecs},
 		btScanSecsItem,
 		MultiChoiceMenuItem::Config
@@ -318,7 +318,7 @@ InputManagerOptionsView::InputManagerOptionsView(ViewAttachParams attach):
 	},
 	btScanCache
 	{
-		"Cache Scan Results", attach,
+		"缓存扫描结果", attach,
 		app().bluetoothAdapter.useScanCache,
 		[this](BoolMenuItem &item)
 		{
@@ -327,7 +327,7 @@ InputManagerOptionsView::InputManagerOptionsView(ViewAttachParams attach):
 	},
 	altGamepadConfirm
 	{
-		"Swap Confirm/Cancel Keys", attach,
+		"交换确认/取消键", attach,
 		app().swappedConfirmKeys(),
 		[this](BoolMenuItem &item)
 		{
@@ -383,7 +383,7 @@ InputManagerDeviceView::InputManagerDeviceView(UTF16String name, ViewAttachParam
 		[&]
 		{
 			DynArray<TextMenuItem> items{AppMeta::maxPlayers + 1uz};
-			items[0] = {"Multiple", attach, {.id = playerIndexMulti}};
+			items[0] = {"多个", attach, {.id = playerIndexMulti}};
 			for(auto i: iotaCount(AppMeta::maxPlayers))
 			{
 				items[i + 1] = {playerNumStrings[i], attach, {.id = i}};
@@ -393,7 +393,7 @@ InputManagerDeviceView::InputManagerDeviceView(UTF16String name, ViewAttachParam
 	},
 	player
 	{
-		"Player", attach,
+		"玩家", attach,
 		MenuId{inputDevData(dev).devConf.savedPlayer()},
 		playerItems,
 		{
@@ -433,20 +433,20 @@ InputManagerDeviceView::InputManagerDeviceView(UTF16String name, ViewAttachParam
 	},
 	renameProfile
 	{
-		"Rename Profile", attach,
+		"重命名配置", attach,
 		[this](const Input::Event &e)
 		{
 			if(!devConf.mutableKeyConf(inputManager))
 			{
-				app().postMessage(2, "Can't rename a built-in profile");
+				app().postMessage(2, "无法重命名内置配置");
 				return;
 			}
-			pushAndShowNewCollectValueInputView<const char*>(attachParams(), e, "Input name", devConf.keyConf(inputManager).name,
+			pushAndShowNewCollectValueInputView<const char*>(attachParams(), e, "输入名称", devConf.keyConf(inputManager).name,
 				[this](CollectTextInputView &, auto str)
 				{
 					if(customKeyConfigsContainName(inputManager.customKeyConfigs, str))
 					{
-						app().postErrorMessage("Another profile is already using this name");
+						app().postErrorMessage("已有配置使用这个名字");
 						postDraw();
 						return false;
 					}
@@ -459,21 +459,21 @@ InputManagerDeviceView::InputManagerDeviceView(UTF16String name, ViewAttachParam
 	},
 	newProfile
 	{
-		"New Profile", attach,
+		"新配置", attach,
 		[this](const Input::Event &e)
 		{
 			pushAndShowModal(makeView<YesNoAlertView>(
-				"Create a new profile? All keys from the current profile will be copied over.",
+				"创建新配置？当前配置的所有按键都会复制过去。",
 				YesNoAlertView::Delegates
 				{
 					.onYes = [this](const Input::Event &e)
 					{
-						pushAndShowNewCollectValueInputView<const char*>(attachParams(), e, "Input name", "",
+						pushAndShowNewCollectValueInputView<const char*>(attachParams(), e, "输入名称", "",
 							[this](CollectTextInputView &, auto str)
 							{
 								if(customKeyConfigsContainName(inputManager.customKeyConfigs, str))
 								{
-									app().postErrorMessage("Another profile is already using this name");
+									app().postErrorMessage("已有配置使用这个名字");
 									return false;
 								}
 								devConf.setKeyConfCopiedFromExisting(inputManager, str);
@@ -488,12 +488,12 @@ InputManagerDeviceView::InputManagerDeviceView(UTF16String name, ViewAttachParam
 	},
 	deleteProfile
 	{
-		"Delete Profile", attach,
+		"删除配置", attach,
 		[this](const Input::Event &e)
 		{
 			if(!devConf.mutableKeyConf(inputManager))
 			{
-				app().postMessage(2, "Can't delete a built-in profile");
+				app().postMessage(2, "无法删除内置配置");
 				return;
 			}
 			pushAndShowModal(makeView<YesNoAlertView>(confirmDeleteProfileStr,
@@ -515,7 +515,7 @@ InputManagerDeviceView::InputManagerDeviceView(UTF16String name, ViewAttachParam
 	},
 	iCadeMode
 	{
-		"iCade Mode", attach,
+		"iCade 模式", attach,
 		inputDevData(dev).devConf.iCadeMode(),
 		[this](BoolMenuItem &item, const Input::Event &e)
 		{
@@ -528,7 +528,7 @@ InputManagerDeviceView::InputManagerDeviceView(UTF16String name, ViewAttachParam
 				if(!item.boolValue())
 				{
 					pushAndShowModal(makeView<YesNoAlertView>(
-						"This mode allows input from an iCade-compatible Bluetooth device, don't enable if this isn't an iCade", "Enable", "Cancel",
+						"此模式允许来自 iCade 兼容蓝牙设备的输入，如果不是 iCade 请勿启用", "启用", "取消",
 						YesNoAlertView::Delegates{.onYes = [this]{ confirmICadeMode(); }}), e);
 				}
 				else
@@ -538,7 +538,7 @@ InputManagerDeviceView::InputManagerDeviceView(UTF16String name, ViewAttachParam
 	},
 	consumeUnboundKeys
 	{
-		"Handle Unbound Keys", attach,
+		"处理未绑定按键", attach,
 		inputDevData(dev).devConf.shouldHandleUnboundKeys,
 		[this](BoolMenuItem& item)
 		{
@@ -548,7 +548,7 @@ InputManagerDeviceView::InputManagerDeviceView(UTF16String name, ViewAttachParam
 	},
 	joystickAxisStick1Keys
 	{
-		"Stick 1 as D-Pad", attach,
+		"摇杆 1 作为方向键", attach,
 		inputDevData(dev).devConf.joystickAxesAsKeys(Input::AxisSetId::stick1),
 		[this](BoolMenuItem& item)
 		{
@@ -558,7 +558,7 @@ InputManagerDeviceView::InputManagerDeviceView(UTF16String name, ViewAttachParam
 	},
 	joystickAxisStick2Keys
 	{
-		"Stick 2 as D-Pad", attach,
+		"摇杆 2 作为方向键", attach,
 		inputDevData(dev).devConf.joystickAxesAsKeys(Input::AxisSetId::stick2),
 		[this](BoolMenuItem& item)
 		{
@@ -568,7 +568,7 @@ InputManagerDeviceView::InputManagerDeviceView(UTF16String name, ViewAttachParam
 	},
 	joystickAxisHatKeys
 	{
-		"POV Hat as D-Pad", attach,
+		"POV Hat 作为方向键", attach,
 		inputDevData(dev).devConf.joystickAxesAsKeys(Input::AxisSetId::hat),
 		[this](BoolMenuItem& item)
 		{
@@ -578,7 +578,7 @@ InputManagerDeviceView::InputManagerDeviceView(UTF16String name, ViewAttachParam
 	},
 	joystickAxisTriggerKeys
 	{
-		"L/R Triggers as L2/R2", attach,
+		"L/R 扳机作为 L2/R2", attach,
 		inputDevData(dev).devConf.joystickAxesAsKeys(Input::AxisSetId::triggers),
 		[this](BoolMenuItem& item)
 		{
@@ -588,7 +588,7 @@ InputManagerDeviceView::InputManagerDeviceView(UTF16String name, ViewAttachParam
 	},
 	joystickAxisPedalKeys
 	{
-		"Brake/Gas as L2/R2", attach,
+		"刹车/油门作为 L2/R2", attach,
 		inputDevData(dev).devConf.joystickAxesAsKeys(Input::AxisSetId::pedals),
 		[this](BoolMenuItem& item)
 		{
@@ -596,12 +596,12 @@ InputManagerDeviceView::InputManagerDeviceView(UTF16String name, ViewAttachParam
 			devConf.save(inputManager);
 		}
 	},
-	categories{"Action Categories", attach},
-	options{"Options", attach},
-	joystickSetup{"Joystick Axis Setup", attach},
+	categories{"动作分类", attach},
+	options{"选项", attach},
+	joystickSetup{"摇杆轴设置", attach},
 	devConf{inputDevData(dev).devConf}
 {
-	loadProfile.setName(std::format("Profile: {}", devConf.keyConf(inputManager).name));
+	loadProfile.setName(std::format("配置：{}", devConf.keyConf(inputManager).name));
 	renameProfile.setActive(devConf.mutableKeyConf(inputManager));
 	deleteProfile.setActive(devConf.mutableKeyConf(inputManager));
 	loadItems();
@@ -671,7 +671,7 @@ void InputManagerDeviceView::loadItems()
 void InputManagerDeviceView::onShow()
 {
 	TableView::onShow();
-	loadProfile.compile(std::format("Profile: {}", devConf.keyConf(inputManager).name));
+	loadProfile.compile(std::format("配置：{}", devConf.keyConf(inputManager).name));
 	bool keyConfIsMutable = devConf.mutableKeyConf(inputManager);
 	renameProfile.setActive(keyConfIsMutable);
 	deleteProfile.setActive(keyConfIsMutable);

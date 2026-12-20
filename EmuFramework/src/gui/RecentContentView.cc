@@ -23,7 +23,7 @@ namespace EmuEx
 RecentContentView::RecentContentView(ViewAttachParams attach, RecentContent &recentContent_):
 	TableView
 	{
-		"Recent Content", attach,
+		"最近玩过", attach,
 		[this](TableView::ItemMessage msg)
 		{
 			return msg.visit(overloaded
@@ -35,10 +35,10 @@ RecentContentView::RecentContentView(ViewAttachParams attach, RecentContent &rec
 	},
 	clear
 	{
-		"Clear List", attach,
+		"清空列表", attach,
 		[this](const Input::Event &e)
 		{
-			pushAndShowModal(makeView<YesNoAlertView>("Really clear the list?",
+			pushAndShowModal(makeView<YesNoAlertView>("确定清空列表？",
 				YesNoAlertView::Delegates
 				{
 					.onYes = [this]
