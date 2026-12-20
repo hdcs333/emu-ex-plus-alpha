@@ -1145,6 +1145,26 @@ static void lanIoLoop(int fd, LanRoom &room)
 }
 
 
+static void shutdownLanRoomImpl(EmuApp &app)
+{
+	auto &room = lanRoom();
+	room.hosting = false;              // host 线程的 accept 轮询会退出
+	if(room.connFd.load() >= 0)
+		room.connFd.store(-1);         // lanIoLoop 轮询退出后自己 close(fd)
+	if(room.listenFd >= 0)
+	{
+		::close(room.listenFd);        // 唤醒 host 线程的 poll，它退出后不会再 close 它
+		room.listenFd = -1;
+	}
+	if(room.worker.joinable())
+		room.worker.detach();          // 不 join：握手 readAll 最长 5 秒，避免卡住 UI
+	room.setStatus("");
+	room.setClientStatus("");
+	room.latencyMs.store(-1);
+	app.pauseUnfocused = true;  // 恢复默认：失焦暂停
+	app.pauseForViews = true;   // 打开界面恢复暂停
+}
+
 } // namespace
 
 // 开机就注册聊天按钮回调（不能等 System Actions 第一次创建，否则第一次点 Chat 没反应）
@@ -1154,6 +1174,12 @@ void initLanChat(EmuApp &app)
 	{
 		app.pushAndShowModalView(std::make_unique<LanChatAlertView>(app.attachParams()));
 	});
+}
+
+// 关闭/切换游戏时：关掉联机房间，恢复 pause 相关默认值
+void shutdownLanRoom(EmuApp &app)
+{
+	shutdownLanRoomImpl(app);
 }
 
 // =======================================================

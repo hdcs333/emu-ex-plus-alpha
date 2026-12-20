@@ -9,5 +9,6 @@ namespace EmuEx
 
 class EmuApp;
 void initLanChat(EmuApp &app);
+void shutdownLanRoom(EmuApp &app); // 关闭联机房间并恢复 pause 相关默认值
 
 }
