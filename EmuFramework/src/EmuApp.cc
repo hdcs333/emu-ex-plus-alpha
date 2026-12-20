@@ -310,7 +310,6 @@ void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext
 	pauseUnfocused = true; // 每次启动强制 "Pause if Unfocused" = on
 	system().onOptionsLoaded();
 	loadSystemOptions();
-	loadSessionOptions(); // 启动即读回会话选项（L+R Settings 等），主菜单里也生效
 	updateLegacySavePathOnStoragePath(ctx, system());
 	system().setInitialLoadPath(parseCommandArgs(initParams.commandArgs()));
 	audio.manager.setMusicVolumeControlHint();
