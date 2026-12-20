@@ -296,6 +296,21 @@ public:
 			attach,
 			menuItem
 		} {}
+
+	void onShow() override
+	{
+		TableView::onShow();
+		bool lock = NetSync::shared.netplayMode.load() || NetSync::shared.active.load();
+		// 联机期间锁定影响模拟一致性的选项（输入端口/4人适配器/麦克风/PAL-NTSC/超频/跳帧）
+		inputPorts.setActive(!lock);
+		fourScore.setActive(!lock);
+		fcMic.setActive(!lock);
+		compatibleFrameskip.setActive(!lock);
+		videoSystem.setActive(!lock);
+		overclockingEnabled.setActive(!lock);
+		extraLines.setActive(!lock);
+		vblankMultipler.setActive(!lock);
+	}
 };
 
 class CustomVideoOptionView : public VideoOptionView, public MainAppHelper
@@ -1165,6 +1180,7 @@ static void shutdownLanRoomImpl(EmuApp &app)
 	}
 	if(room.worker.joinable())
 		room.worker.detach();          // 不 join：握手 readAll 最长 5 秒，避免卡住 UI
+	NetSync::shared.netplayMode.store(false);
 	NetSync::onDisconnected();
 	room.setStatus("");
 	room.setClientStatus("");
@@ -1182,12 +1198,16 @@ void initLanChat(EmuApp &app)
 	{
 		app.pushAndShowModalView(std::make_unique<LanChatAlertView>(app.attachParams()));
 	});
+	app.netplayHostStateLoadedHook = [](){ NetSync::requestHostResync(); };
 }
 
 // 关闭/切换游戏时：关掉联机房间，恢复 pause 相关默认值
 void shutdownLanRoom(EmuApp &app)
 {
 	shutdownLanRoomImpl(app);
+	NetSync::shared.netplayMode.store(false);
+	app.netplayActive = false;
+	app.netplayHost = false;
 }
 
 // ===================== 联机帧同步（预测回滚）网络侧 =====================
@@ -1217,6 +1237,9 @@ void onConnected(bool isHost)
 	shared.isHost = isHost;
 	shared.connected = true;
 	shared.active = true;
+	shared.netplayMode.store(true);
+	gApp().netplayActive = true;
+	gApp().netplayHost = isHost;
 	shared.state = isHost ? HOST_SEND_STATE : CLIENT_WAIT_STATE;
 	shared.curFrame = 0;
 	shared.needRollback = false;
@@ -1231,6 +1254,8 @@ void onConnected(bool isHost)
 	shared.stateTotal = 0;
 	shared.stateGot = 0;
 	shared.stateReady = false;
+	shared.pendingCheats.clear();
+	shared.pendingCheatsReady = false;
 	shared.rollbacks = 0;
 	shared.cv.notify_all();
 }
@@ -1243,6 +1268,12 @@ void onDisconnected()
 	shared.state = NONE;
 	shared.stateReady = false;
 	shared.stateData.clear();
+	shared.pendingCheats.clear();
+	shared.pendingCheatsReady = false;
+	if(!shared.isHost)
+		shared.netplayMode.store(false);
+	gApp().netplayActive = false;
+	gApp().netplayHost = false;
 	shared.cv.notify_all();
 }
 
@@ -1295,6 +1326,19 @@ void onPacket(uint8_t type, const std::string &payload)
 		shared.stateTotal = total;
 		shared.stateGot = 0;
 		shared.stateReady = false;
+		if(!shared.isHost && shared.connected)
+		{
+			// 初始对齐或主机重新对齐（读档/作弊变更）：客机进入等待新状态
+			shared.state = CLIENT_WAIT_STATE;
+			shared.needRollback = false;
+			shared.cv.notify_all();
+		}
+	}
+	else if(type == PKT_CHEATS)
+	{
+		// 主机作弊列表：先存下，等客机在帧边界载入新存档时一起应用
+		shared.pendingCheats.assign(payload.begin(), payload.end());
+		shared.pendingCheatsReady = true;
 	}
 	else if(type == PKT_STATE_CHUNK)
 	{
@@ -1331,6 +1375,131 @@ void onPacket(uint8_t type, const std::string &payload)
 			shared.cv.notify_all();
 		}
 	}
+}
+
+// 主机读档或作弊变更后：触发重新对齐（发作弊列表 + 完整存档给客机）
+void requestHostResync()
+{
+	std::lock_guard lk(shared.mtx);
+	if(shared.connected && shared.isHost && shared.state != NONE)
+	{
+		shared.state = HOST_SEND_STATE;
+		shared.needRollback = false;
+		shared.cv.notify_all();
+	}
+}
+
+void hostCheatsChanged()
+{
+	requestHostResync();
+}
+
+static void appendU16(std::vector<uint8_t> &v, uint16_t x)
+{
+	v.push_back((uint8_t)(x & 0xFF));
+	v.push_back((uint8_t)(x >> 8));
+}
+
+static void appendU32(std::vector<uint8_t> &v, uint32_t x)
+{
+	for(int i = 0; i < 4; i++)
+		v.push_back((uint8_t)((x >> (8 * i)) & 0xFF));
+}
+
+// 房主：把当前作弊列表打包发给客机（HOST_SEND_STATE 时调用，位于模拟线程）
+void sendCheatsSnapshot()
+{
+	std::vector<uint8_t> out;
+	size_t count = std::min<size_t>(cheats.size(), 0xFFFF);
+	appendU16(out, (uint16_t)count);
+	for(size_t ci = 0; ci < count; ci++)
+	{
+		auto &c = cheats[ci];
+		std::string name = c.name;
+		if(name.size() > 0xFFFF)
+			name.resize(0xFFFF);
+		appendU16(out, (uint16_t)name.size());
+		out.insert(out.end(), name.begin(), name.end());
+		out.push_back(c.status ? 1 : 0);
+		size_t codeCount = std::min<size_t>(c.codes.size(), 0xFFFF);
+		appendU16(out, (uint16_t)codeCount);
+		for(size_t j = 0; j < codeCount; j++)
+		{
+			auto &code = c.codes[j];
+			appendU16(out, (uint16_t)code.addr);
+			out.push_back(code.val);
+			appendU32(out, (uint32_t)code.compare);
+			out.push_back((uint8_t)code.type);
+		}
+	}
+	if(out.size() <= 0xFFFF)
+		sendPacket(PKT_CHEATS, out.data(), out.size());
+}
+
+// 客机：应用房主发来的作弊列表（在模拟线程帧边界调用）
+void applyCheatsPayload(const std::vector<uint8_t> &data)
+{
+	size_t pos = 0;
+	auto need = [&](size_t n){ return pos + n <= data.size(); };
+	auto readU16 = [&](uint16_t &v) -> bool
+	{
+		if(!need(2))
+			return false;
+		v = (uint16_t)data[pos] | ((uint16_t)data[pos + 1] << 8);
+		pos += 2;
+		return true;
+	};
+	auto readU32 = [&](uint32_t &v) -> bool
+	{
+		if(!need(4))
+			return false;
+		v = 0;
+		for(int i = 0; i < 4; i++)
+			v |= (uint32_t)data[pos + i] << (8 * i);
+		pos += 4;
+		return true;
+	};
+	uint16_t count = 0;
+	if(!readU16(count))
+		return;
+	std::vector<CHEATF> list;
+	list.reserve(count);
+	for(uint16_t i = 0; i < count; i++)
+	{
+		uint16_t nameLen = 0;
+		if(!readU16(nameLen) || !need(nameLen))
+			return;
+		CHEATF f;
+		f.name.assign(reinterpret_cast<const char*>(data.data() + pos), nameLen);
+		pos += nameLen;
+		if(!need(1))
+			return;
+		f.status = data[pos++] ? 1 : 0;
+		uint16_t codeCount = 0;
+		if(!readU16(codeCount))
+			return;
+		f.codes.reserve(codeCount);
+		for(uint16_t j = 0; j < codeCount; j++)
+		{
+			uint16_t addr = 0;
+			uint32_t compare = 0;
+			if(!readU16(addr) || !need(1))
+				return;
+			uint8_t val = data[pos++];
+			if(!readU32(compare) || !need(1))
+				return;
+			uint8_t type = data[pos++];
+			CHEATCODE code;
+			code.addr = addr;
+			code.val = val;
+			code.compare = (int)compare;
+			code.type = type;
+			f.codes.push_back(code);
+		}
+		list.push_back(std::move(f));
+	}
+	cheats = std::move(list);
+	syncCheats();
 }
 
 } // namespace NetSync
@@ -1440,6 +1609,7 @@ private:
 		room.listenFd = fd;
 		room.port = port;
 		room.hosting = true;
+		NetSync::shared.netplayMode.store(true);
 		room.setStatus(std::format("open on {}", roomAddressStr(port)));
 		app().pauseForViews = false; // 联机期间打开界面也不暂停
 		app().pauseUnfocused = false; // 联机期间不要因失焦暂停
@@ -1518,6 +1688,7 @@ private:
 		auto &room = lanRoom();
 		app().pauseUnfocused = false; // 进入多人游戏：不因失焦暂停
 		app().pauseForViews = false;  // 联机期间打开界面也不暂停
+		NetSync::shared.netplayMode.store(true);
 		room.setClientStatus(std::format("connecting to {}:{}", ip, port));
 		app().postMessage(4, false, std::format("Connecting to {}:{}", ip, port));
 		if(room.worker.joinable())
@@ -1529,6 +1700,7 @@ private:
 			if(fd < 0)
 			{
 				room.setClientStatus(std::format("socket() failed (errno {})", errno));
+				NetSync::shared.netplayMode.store(false);
 				return;
 			}
 			sockaddr_in addr{};
@@ -1538,6 +1710,7 @@ private:
 			{
 				::close(fd);
 				room.setClientStatus("invalid IP address");
+				NetSync::shared.netplayMode.store(false);
 				return;
 			}
 			auto flags = fcntl(fd, F_GETFL, 0);
@@ -1550,6 +1723,7 @@ private:
 				{
 					::close(fd);
 					room.setClientStatus("connect timeout");
+					NetSync::shared.netplayMode.store(false);
 					return;
 				}
 				int err = 0;
@@ -1559,6 +1733,7 @@ private:
 				{
 					::close(fd);
 					room.setClientStatus(std::format("connect failed (errno {})", err));
+					NetSync::shared.netplayMode.store(false);
 					return;
 				}
 			}
@@ -1566,6 +1741,7 @@ private:
 			{
 				::close(fd);
 				room.setClientStatus(std::format("connect failed (errno {})", errno));
+				NetSync::shared.netplayMode.store(false);
 				return;
 			}
 			auto [crc, size] = romFingerprint(std::string{appPtr->system().contentLocation()});
@@ -1576,6 +1752,7 @@ private:
 			{
 				::close(fd);
 				room.setClientStatus("send hello failed");
+				NetSync::shared.netplayMode.store(false);
 				return;
 			}
 			char reply[32]{};
@@ -1583,12 +1760,14 @@ private:
 			{
 				::close(fd);
 				room.setClientStatus("no reply from host");
+				NetSync::shared.netplayMode.store(false);
 				return;
 			}
 			if(std::string_view{reply} != "ROM OK")
 			{
 				::close(fd);
 				room.setClientStatus(std::string{reply});
+				NetSync::shared.netplayMode.store(false);
 				return;
 			}
 			room.connFd.store(fd);

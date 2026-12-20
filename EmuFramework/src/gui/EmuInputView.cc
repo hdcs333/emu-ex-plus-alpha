@@ -49,11 +49,15 @@ void EmuInputView::resetInput()
 
 bool EmuInputView::toggleAltSpeedMode(AltSpeedMode mode)
 {
+	if(app().netplayActive)
+		return false;
 	return setAltSpeedMode(mode, speedToggleActive ^ true);
 }
 
 bool EmuInputView::setAltSpeedMode(AltSpeedMode mode, bool on)
 {
+	if(app().netplayActive && on)
+		return false; // 联机期间禁止变速
 	if(speedToggleActive == on)
 		return speedToggleActive;
 	speedToggleActive = on;

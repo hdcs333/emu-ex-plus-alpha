@@ -38,6 +38,7 @@ constexpr uint8_t PKT_STATE_BEGIN = 0x20; // 房主→客机：[total u32]
 constexpr uint8_t PKT_STATE_CHUNK = 0x21; // 房主→客机：[offset u32][data...]
 constexpr uint8_t PKT_STATE_ACK   = 0x22; // 客机→房主：空
 constexpr uint8_t PKT_GO          = 0x23; // 房主→客机：空
+constexpr uint8_t PKT_CHEATS      = 0x24; // 房主→客机：作弊列表快照（重同步前发送）
 
 constexpr uint32_t RING_SIZE = 128;       // 输入历史环（帧号取模）
 constexpr uint32_t SNAP_COUNT = 48;       // 可回滚深度（帧）
@@ -50,7 +51,8 @@ struct Shared
 	State state{NONE};
 	bool isHost{false};
 	bool connected{false};
-	std::atomic<bool> active{false}; // 同步期间：输入线程不得直接改 padData
+	std::atomic<bool> active{false};      // 同步期间：输入线程不得直接改 padData
+	std::atomic<bool> netplayMode{false}; // 联机模式（开房/加入/连接中）：禁本机2P与变速选项
 
 	uint32_t curFrame{}; // 下一个要模拟的帧号
 	std::array<uint8_t, RING_SIZE> localIn{};
@@ -67,6 +69,8 @@ struct Shared
 	uint32_t stateTotal{};
 	uint32_t stateGot{};
 	bool stateReady{};
+	std::vector<uint8_t> pendingCheats; // 客机：收到房主的作弊列表，等帧边界应用
+	bool pendingCheatsReady{};
 
 	uint32_t snapSize{};
 	std::vector<uint8_t> snapshots;
@@ -80,5 +84,9 @@ bool sendPacket(uint8_t type, const void *data, size_t size);
 void onConnected(bool isHost);
 void onDisconnected();
 void onPacket(uint8_t type, const std::string &payload);
+void requestHostResync();   // 房主：请求重新对齐（发作弊+存档+GO）
+void hostCheatsChanged();   // 房主作弊变更：触发重同步
+void sendCheatsSnapshot();  // 房主：发送当前作弊列表（HOST_SEND_STATE 内调用）
+void applyCheatsPayload(const std::vector<uint8_t> &data); // 客机：应用房主作弊列表（模拟线程）
 
 }

@@ -886,10 +886,17 @@ void EmuApp::setupStaticBackupMemoryFile(FileIO &io, std::string_view ext, size_
 
 void EmuApp::readState(std::span<uint8_t> buff)
 {
+	if(netplayActive && !netplayHost)
+	{
+		postMessage(4, true, "Only Player 1 (host) can load state in LAN play");
+		return;
+	}
 	auto suspendCtx = suspendEmulationThread();
 	system().readState(*this, buff);
 	system().clearInputBuffers();
 	autosaveManager.resetTimer();
+	if(netplayActive && netplayHost && netplayHostStateLoadedHook)
+		netplayHostStateLoadedHook(); // 通知联机模块把新状态同步给客机
 }
 
 size_t EmuApp::writeState(std::span<uint8_t> buff, SaveStateFlags flags)
@@ -939,12 +946,19 @@ bool EmuApp::loadState(CStringView path)
 		postErrorMessage("System not running");
 		return false;
 	}
+	if(netplayActive && !netplayHost)
+	{
+		postMessage(4, true, "Only Player 1 (host) can load state in LAN play");
+		return false;
+	}
 	log.info("loading state {}", path);
 	auto suspendCtx = suspendEmulationThread();
 	try
 	{
 		system().loadState(*this, path);
 		autosaveManager.resetTimer();
+		if(netplayActive && netplayHost && netplayHostStateLoadedHook)
+			netplayHostStateLoadedHook(); // 通知联机模块把新状态同步给客机
 		return true;
 	}
 	catch(std::exception &err)
@@ -1006,6 +1020,8 @@ void EmuApp::resetInput()
 void EmuApp::setRunSpeed(double speed)
 {
 	assume(speed > 0.);
+	if(netplayActive)
+		speed = 1.; // 联机期间禁止变速（快进/慢放）
 	auto _ = suspendEmulationThread();
 	system().frameRateMultiplier = speed;
 	audio.setSpeedMultiplier(speed);

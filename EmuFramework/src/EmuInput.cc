@@ -57,6 +57,8 @@ bool InputManager::handleAppActionKeyInput(EmuApp& app, InputAction action, cons
 	{
 		case fastForward:
 		{
+			if(app.netplayActive)
+				break;
 			viewController.inputView.setAltSpeedMode(AltSpeedMode::fast, isPushed);
 		}
 		break;
@@ -149,7 +151,7 @@ bool InputManager::handleAppActionKeyInput(EmuApp& app, InputAction action, cons
 		}
 		case toggleFastForward:
 		{
-			if(!isPushed)
+			if(!isPushed || app.netplayActive)
 				break;
 			viewController.inputView.toggleAltSpeedMode(AltSpeedMode::fast);
 		}
@@ -179,19 +181,21 @@ bool InputManager::handleAppActionKeyInput(EmuApp& app, InputAction action, cons
 		break;
 		case slowMotion:
 		{
+			if(app.netplayActive)
+				break;
 			viewController.inputView.setAltSpeedMode(AltSpeedMode::slow, isPushed);
 		}
 		break;
 		case toggleSlowMotion:
 		{
-			if(!isPushed)
+			if(!isPushed || app.netplayActive)
 				break;
 			viewController.inputView.toggleAltSpeedMode(AltSpeedMode::slow);
 		}
 		break;
 		case rewind:
 		{
-			if(!isPushed)
+			if(!isPushed || app.netplayActive)
 				break;
 			app.rewindManager.rewindState(app);
 		}
@@ -200,6 +204,11 @@ bool InputManager::handleAppActionKeyInput(EmuApp& app, InputAction action, cons
 		{
 			if(!isPushed)
 				break;
+			if(app.netplayActive)
+			{
+				app.postMessage(2, true, "Reset is disabled during LAN play");
+				break;
+			}
 			auto suspendCtx = app.suspendEmulationThread();
 			system.reset(app, EmuSystem::ResetMode::SOFT);
 		}
@@ -208,6 +217,11 @@ bool InputManager::handleAppActionKeyInput(EmuApp& app, InputAction action, cons
 		{
 			if(!isPushed)
 				break;
+			if(app.netplayActive)
+			{
+				app.postMessage(2, true, "Reset is disabled during LAN play");
+				break;
+			}
 			auto suspendCtx = app.suspendEmulationThread();
 			system.reset(app, EmuSystem::ResetMode::HARD);
 		}
@@ -216,6 +230,11 @@ bool InputManager::handleAppActionKeyInput(EmuApp& app, InputAction action, cons
 		{
 			if(!isPushed)
 				break;
+			if(app.netplayActive)
+			{
+				app.postMessage(2, true, "Reset is disabled during LAN play");
+				break;
+			}
 			viewController.pushAndShowModal(resetAlertView(app.attachParams(), app), srcEvent, false);
 		}
 		break;

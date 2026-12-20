@@ -16,6 +16,7 @@
 module;
 #include <fceu/driver.h>
 #include <fceu/cheat.h>
+#include "NetSync.hh"
 
 module system;
 
@@ -51,6 +52,17 @@ void syncCheats()
 	RebuildSubCheats();
 }
 
+// 联机时：客机禁止改作弊；房主改作弊后触发同步（发作弊列表+重新对齐）
+static bool netplayBlockCheatEdit(NesSystem &sys, EmuApp &app)
+{
+	if(app.netplayActive && !app.netplayHost)
+	{
+		app.postMessage(2, true, "Only Player 1 (host) can edit cheats in LAN play");
+		return true;
+	}
+	return false;
+}
+
 constexpr bool isValidGGCodeLen(const char* str)
 {
 	return std::string_view{str}.size() == 6 || std::string_view{str}.size() == 8;
@@ -58,6 +70,9 @@ constexpr bool isValidGGCodeLen(const char* str)
 
 Cheat* NesSystem::newCheat(EmuApp& app, const char* name, CheatCodeDesc desc)
 {
+	if(netplayBlockCheatEdit(*this, app))
+		return {};
+	auto suspendCtx = app.suspendEmulationThread();
 	auto cPtr = &static_cast<Cheat&>(cheats.emplace_back(name));
 	if(!addCheatCode(app, cPtr, desc))
 	{
@@ -70,8 +85,13 @@ Cheat* NesSystem::newCheat(EmuApp& app, const char* name, CheatCodeDesc desc)
 
 bool NesSystem::setCheatName(Cheat& c, const char* name)
 {
+	auto &app = EmuApp::get(appContext());
+	if(netplayBlockCheatEdit(*this, app))
+		return false;
+	auto suspendCtx = app.suspendEmulationThread();
 	c.name = name;
 	saveCheats();
+	NetSync::hostCheatsChanged();
 	return true;
 }
 
@@ -79,14 +99,22 @@ std::string_view NesSystem::cheatName(const Cheat& c) const { return c.name; }
 
 void NesSystem::setCheatEnabled(Cheat& c, bool on)
 {
+	auto &app = EmuApp::get(appContext());
+	if(netplayBlockCheatEdit(*this, app))
+		return;
+	auto suspendCtx = app.suspendEmulationThread();
 	c.status = on;
 	syncCheats();
+	NetSync::hostCheatsChanged();
 }
 
 bool NesSystem::isCheatEnabled(const Cheat& c) const { return c.status; }
 
 bool NesSystem::addCheatCode(EmuApp& app, Cheat*& cheatPtr, CheatCodeDesc desc)
 {
+	if(netplayBlockCheatEdit(*this, app))
+		return false;
+	auto suspendCtx = app.suspendEmulationThread();
 	if(desc.flags)
 	{
 		if(!isValidGGCodeLen(desc.str))
@@ -113,11 +141,15 @@ bool NesSystem::addCheatCode(EmuApp& app, Cheat*& cheatPtr, CheatCodeDesc desc)
 		cheatPtr->codes.emplace_back(a, 0, -1, 0);
 	}
 	syncCheats();
+	NetSync::hostCheatsChanged();
 	return true;
 }
 
 bool NesSystem::modifyCheatCode(EmuApp& app, Cheat&, CheatCode& c, CheatCodeDesc desc)
 {
+	if(netplayBlockCheatEdit(*this, app))
+		return false;
+	auto suspendCtx = app.suspendEmulationThread();
 	assume(desc.flags);
 	if(!isValidGGCodeLen(desc.str))
 	{
@@ -130,23 +162,34 @@ bool NesSystem::modifyCheatCode(EmuApp& app, Cheat&, CheatCode& c, CheatCodeDesc
 		return false;
 	}
 	syncCheats();
+	NetSync::hostCheatsChanged();
 	return true;
 }
 
 Cheat* NesSystem::removeCheatCode(Cheat& c, CheatCode& code)
 {
+	auto &app = EmuApp::get(appContext());
+	if(netplayBlockCheatEdit(*this, app))
+		return &c;
+	auto suspendCtx = app.suspendEmulationThread();
 	c.codes.erase(toIterator(c.codes, static_cast<CHEATCODE&>(code)));
 	bool removedAllCodes = c.codes.empty();
 	if(removedAllCodes)
 		cheats.erase(toIterator(cheats, static_cast<CHEATF&>(c)));
 	syncCheats();
+	NetSync::hostCheatsChanged();
 	return removedAllCodes ? nullptr : &c;
 }
 
 bool NesSystem::removeCheat(Cheat& c)
 {
+	auto &app = EmuApp::get(appContext());
+	if(netplayBlockCheatEdit(*this, app))
+		return false;
+	auto suspendCtx = app.suspendEmulationThread();
 	cheats.erase(toIterator(cheats, static_cast<CHEATF&>(c)));
 	syncCheats();
+	NetSync::hostCheatsChanged();
 	return true;
 }
 

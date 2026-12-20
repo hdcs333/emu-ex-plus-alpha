@@ -128,6 +128,9 @@ public:
 	void startEmulation();
 	void pauseEmulation();
 	bool pauseForViews{true}; // 联机时置 false：打开菜单/聊天也不暂停
+	bool netplayActive{false}; // LAN 联机同步期间（由 NES 联机模块维护）
+	bool netplayHost{false};   // 本机是房主(1P)
+	void (*netplayHostStateLoadedHook){}; // 联机主机成功读档后触发重同步（由 NES 联机模块设置）
 	void showUI(bool updateTopView = true);
 	void launchSystem(const Input::Event &);
 	static bool hasArchiveExtension(std::string_view name);

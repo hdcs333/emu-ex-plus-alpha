@@ -36,6 +36,11 @@ StateSlotView::StateSlotView(ViewAttachParams attach):
 		{
 			if(!item.active())
 				return;
+			if(app().netplayActive && !app().netplayHost)
+			{
+				app().postMessage(2, true, "Only Player 1 (host) can load state in LAN play");
+				return;
+			}
 			pushAndShowModal(makeView<YesNoAlertView>("Really load state?",
 				YesNoAlertView::Delegates
 				{
@@ -111,11 +116,11 @@ void StateSlotView::refreshSlot(int slot)
 		app.setStateSlot(slot);
 		log.info("set state slot:{}", app.stateSlot());
 		slotHeading.compile(slotHeadingName(app));
-		load.setActive(sys.stateExists(app.stateSlot()));
+		load.setActive(fileExists);
 		postDraw();
 	}};
 	if(slot == app.stateSlot())
-		load.setActive(fileExists);
+		load.setActive(fileExists && (!app.netplayActive || app.netplayHost));
 }
 
 void StateSlotView::refreshSlots()

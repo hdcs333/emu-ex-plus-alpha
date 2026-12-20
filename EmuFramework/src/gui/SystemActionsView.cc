@@ -48,6 +48,11 @@ SystemActionsView::SystemActionsView(ViewAttachParams attach, bool customMenu):
 		"Cheats", attach,
 		[this](const Input::Event &e)
 		{
+			if(app().netplayActive && !app().netplayHost)
+			{
+				app().postMessage(2, true, "Only Player 1 (host) can edit cheats in LAN play");
+				return;
+			}
 			if(system().hasContent())
 			{
 				pushAndShow(makeView<CheatsView>(), e);
@@ -61,6 +66,11 @@ SystemActionsView::SystemActionsView(ViewAttachParams attach, bool customMenu):
 		{
 			if(!system().hasContent())
 				return;
+			if(app().netplayActive)
+			{
+				app().postMessage(2, true, "Reset is disabled during LAN play");
+				return;
+			}
 			pushAndShowModal(resetAlertView(attachParams(), app()), e);
 		}
 	},
@@ -94,6 +104,11 @@ SystemActionsView::SystemActionsView(ViewAttachParams attach, bool customMenu):
 		{
 			if(!item.active())
 				return;
+			if(app().netplayActive && !app().netplayHost)
+			{
+				app().postMessage(2, true, "Only Player 1 (host) can load state in LAN play");
+				return;
+			}
 			auto saveTime = app().autosaveManager.stateTimeAsString();
 			if(saveTime.empty())
 			{
@@ -155,6 +170,11 @@ SystemActionsView::SystemActionsView(ViewAttachParams attach, bool customMenu):
 		{
 			if(!system().hasContent())
 				return;
+			if(app().netplayActive)
+			{
+				app().postMessage(2, true, "Screenshot is disabled during LAN play");
+				return;
+			}
 			auto pathName = appContext().fileUriDisplayName(app().screenshotDirectory());
 			if(pathName.empty())
 			{
@@ -216,7 +236,10 @@ void SystemActionsView::onShow()
 	autosaveSlot.compile(autoSaveName(app()));
 	autosaveNow.compile(saveAutosaveName(app()));
 	autosaveNow.setActive(app().autosaveManager.slotName() != noAutosaveName);
-	revertAutosave.setActive(app().autosaveManager.slotName() != noAutosaveName);
+	revertAutosave.setActive(app().autosaveManager.slotName() != noAutosaveName
+		&& (!app().netplayActive || app().netplayHost));
+	if(AppMeta::hasCheats)
+		cheats.setActive(!app().netplayActive || app().netplayHost);
 	resetSessionOptions.setActive(app().hasSavedSessionOptions());
 }
 

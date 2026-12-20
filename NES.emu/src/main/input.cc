@@ -58,8 +58,18 @@ void NesSystem::handleInputAction(EmuApp *app, InputAction a)
 {
 	int player = a.flags.deviceId;
 	auto key = NesKey(a.code);
+	bool netplay = NetSync::shared.netplayMode.load(std::memory_order_relaxed)
+		|| NetSync::shared.active.load(std::memory_order_relaxed);
+	if(netplay && player != 0)
+		return; // 联机模式禁止本机 2P/3P/4P（外接/蓝牙手柄）输入，统一由远端 2P 输入驱动
 	if(key == NesKey::toggleDiskSide)
 	{
+		if(netplay)
+		{
+			if(app)
+				app->postMessage(2, true, "Disk switch is disabled during LAN play");
+			return;
+		}
 		if(!isFDS || !a.isPushed())
 			return;
 		EmuSystemTask::SuspendContext suspendCtx;

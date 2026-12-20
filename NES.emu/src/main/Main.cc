@@ -483,6 +483,16 @@ void nesSyncRunFrame(EmuSystemTaskContext taskCtx, NesSystem &sys, EmuVideo *vid
 	auto &s = NetSync::shared;
 	std::unique_lock lk(s.mtx);
 
+	// 仅持锁时调用：同步停止，回单机
+	auto stopSync = [&]()
+	{
+		s.state = NetSync::NONE;
+		s.active = false;
+		auto &ema = EmuApp::get(sys.appContext());
+		ema.netplayActive = false;
+		ema.netplayHost = false;
+	};
+
 	for(;;)
 	{
 		switch(s.state)
@@ -501,7 +511,7 @@ void nesSyncRunFrame(EmuSystemTaskContext taskCtx, NesSystem &sys, EmuVideo *vid
 				uint32_t n = nesSaveStateToBuf(data.data(), cap);
 				if(!n)
 				{
-					s.state = NetSync::NONE; s.active = false;
+					stopSync();
 					break;
 				}
 				data.resize(n);
@@ -509,6 +519,7 @@ void nesSyncRunFrame(EmuSystemTaskContext taskCtx, NesSystem &sys, EmuVideo *vid
 				// 先切到等 ACK 再发：避免对端的 ACK 在发送过程中先到而被忽略
 				s.state = NetSync::HOST_WAIT_ACK;
 				lk.unlock();
+				NetSync::sendCheatsSnapshot(); // 先把当前作弊列表发给客机（在存档前）
 				bool ok = NetSync::sendPacket(NetSync::PKT_STATE_BEGIN, &total, 4);
 				for(uint32_t off = 0; ok && off < total; off += NetSync::STATE_CHUNK_SIZE)
 				{
@@ -520,14 +531,14 @@ void nesSyncRunFrame(EmuSystemTaskContext taskCtx, NesSystem &sys, EmuVideo *vid
 				}
 				lk.lock();
 				if(!ok)
-					s.state = NetSync::NONE; s.active = false;
+					stopSync();
 				break;
 			}
 			case NetSync::HOST_WAIT_ACK:
 			{
 				bool done = s.cv.wait_for(lk, std::chrono::seconds(10), [&]{ return s.state != NetSync::HOST_WAIT_ACK; });
-				if(!done)
-					s.state = NetSync::NONE; s.active = false;
+				if(!done && s.state == NetSync::HOST_WAIT_ACK)
+					stopSync();
 				break;
 			}
 			case NetSync::HOST_SEND_GO:
@@ -536,14 +547,15 @@ void nesSyncRunFrame(EmuSystemTaskContext taskCtx, NesSystem &sys, EmuVideo *vid
 				lk.unlock();
 				NetSync::sendPacket(NetSync::PKT_GO, nullptr, 0);
 				lk.lock();
-				s.state = NetSync::RUNNING;
+				if(s.state == NetSync::HOST_SEND_GO)
+					s.state = NetSync::RUNNING;
 				break;
 			}
 			case NetSync::CLIENT_WAIT_STATE:
 			{
 				bool done = s.cv.wait_for(lk, std::chrono::seconds(15), [&]{ return s.state != NetSync::CLIENT_WAIT_STATE; });
-				if(!done)
-					s.state = NetSync::NONE; s.active = false;
+				if(!done && s.state == NetSync::CLIENT_WAIT_STATE)
+					stopSync();
 				break;
 			}
 			case NetSync::CLIENT_LOAD_STATE:
@@ -551,6 +563,13 @@ void nesSyncRunFrame(EmuSystemTaskContext taskCtx, NesSystem &sys, EmuVideo *vid
 				std::vector<uint8_t> data = std::move(s.stateData);
 				s.stateData.clear();
 				s.stateReady = false;
+				std::vector<uint8_t> cheatsPayload;
+				if(s.pendingCheatsReady)
+				{
+					cheatsPayload = std::move(s.pendingCheats);
+					s.pendingCheats.clear();
+					s.pendingCheatsReady = false;
+				}
 				bool ok = false;
 				lk.unlock();
 				try { ok = nesLoadStateFromBuf(data.data(), (uint32_t)data.size()); } catch(...) { ok = false; }
@@ -560,26 +579,28 @@ void nesSyncRunFrame(EmuSystemTaskContext taskCtx, NesSystem &sys, EmuVideo *vid
 					nesSyncResetRun(s, (uint32_t)sys.saveStateSize);
 					s.state = NetSync::CLIENT_WAIT_GO;
 					lk.unlock();
+					if(!cheatsPayload.empty())
+						NetSync::applyCheatsPayload(cheatsPayload); // 模拟线程帧边界应用主机的作弊列表
 					NetSync::sendPacket(NetSync::PKT_STATE_ACK, nullptr, 0);
 					lk.lock();
 				}
 				else
 				{
-					s.state = NetSync::NONE; s.active = false;
+					stopSync();
 				}
 				break;
 			}
 			case NetSync::CLIENT_WAIT_GO:
 			{
 				bool done = s.cv.wait_for(lk, std::chrono::seconds(15), [&]{ return s.state != NetSync::CLIENT_WAIT_GO; });
-				if(!done)
-					s.state = NetSync::NONE; s.active = false;
+				if(!done && s.state == NetSync::CLIENT_WAIT_GO)
+					stopSync();
 				break;
 			}
 			case NetSync::RUNNING:
 				goto doFrame;
 			default:
-				s.state = NetSync::NONE; s.active = false;
+				stopSync();
 				break;
 		}
 	}
@@ -643,6 +664,8 @@ doFrame:
 void NesSystem::runFrame(EmuSystemTaskContext taskCtx, EmuVideo *video, EmuAudio *audio)
 {
 	bool skip = !video && !optionCompatibleFrameskip;
+	if(NetSync::shared.active.load(std::memory_order_relaxed))
+		skip = false; // 联机同步期间固定走完整模拟路径，保证两端一致（不能用 frameskip 近路）
 	nesSyncRunFrame(taskCtx, *this, video, audio, skip);
 }
 
@@ -653,6 +676,8 @@ void NesSystem::renderFramebuffer(EmuVideo &video)
 
 bool NesSystem::shouldFastForward() const
 {
+	if(NetSync::shared.active.load(std::memory_order_relaxed))
+		return false; // 联机期间禁止 FDS 快进
 	return fdsIsAccessing;
 }
 
