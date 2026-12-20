@@ -1185,20 +1185,37 @@ void shutdownLanRoom(EmuApp &app)
 // ---- L+R 设置：读写独立小文件，完全绕开框架会话配置机制 ----
 void saveLRActionSetting(ApplicationContext ctx, uint8_t value)
 {
-	auto f = ctx.openFileUri(FS::pathString(ctx.supportPath(), "nes-lr-action.cfg"), OpenFlags::newFile());
-	if(!f)
-		return;
-	f.write(&value, 1);
+	try
+	{
+		auto dir = ctx.supportPath();
+		if(!FS::exists(dir))
+			FS::create_directory(dir); // 首次写时 files 目录可能还不存在
+		auto f = ctx.openFileUri(FS::pathString(dir, "nes-lr-action.cfg"), OpenFlags::newFile());
+		if(f)
+			f.write(&value, 1);
+	}
+	catch(...)
+	{
+	}
 }
 
 void loadLRActionSetting(ApplicationContext ctx, NesSystem &sys)
 {
-	auto f = ctx.openFileUri(FS::pathString(ctx.supportPath(), "nes-lr-action.cfg"));
-	if(!f)
-		return;
-	uint8_t v{};
-	if(f.read(&v, 1) == 1 && v <= 1)
-		sys.optionLRAction = v;
+	try
+	{
+		auto path = FS::pathString(ctx.supportPath(), "nes-lr-action.cfg");
+		if(!ctx.fileUriExists(path)) // 首次启动文件不存在，直接跳过（不能让它抛异常）
+			return;
+		auto f = ctx.openFileUri(path);
+		if(!f)
+			return;
+		uint8_t v{};
+		if(f.read(&v, 1) == 1 && v <= 1)
+			sys.optionLRAction = v;
+	}
+	catch(...)
+	{
+	}
 }
 
 // =======================================================
