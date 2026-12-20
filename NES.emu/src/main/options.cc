@@ -17,26 +17,19 @@ module;
 #include <fceu/driver.h>
 #include <fceu/sound.h>
 #include <fceu/fceu.h>
-#include <fstream>
+#include "LanChat.hh"
 
 module system;
 
 namespace EmuEx
 {
 
-// 临时调试日志（L+R 保存排查，用完后删除）
-static void lrDbg(const char *msg)
-{
-	std::ofstream f{"/sdcard/Exagear/nes.emu/ui_debug.log", std::ios::app};
-	if(f)
-		f << msg << "\n";
-}
-
 void NesSystem::onOptionsLoaded()
 {
 	FCEUI_SetSoundQuality(optionSoundQuality);
 	FCEUI_DisableSpriteLimitation(!optionSpriteLimit);
 	setDefaultPalette(appContext(), defaultPalettePath);
+	loadLRActionSetting(appContext(), *this); // L+R 设置从小文件读回（启动时安全）
 }
 
 void NesSystem::onSessionOptionsLoaded(EmuApp &app)
@@ -107,13 +100,7 @@ bool NesSystem::readConfig(ConfigType type, MapIO &io, unsigned key)
 			case CFGKEY_OVERCLOCK_VBLANK_MULTIPLIER: return readOptionValue<int8_t>(io,
 				[&](auto v){if(v >= 0 && v <= maxVBlankMultiplier) vblankscanlines = v;});
 			case CFGKEY_P2_START_AS_FC_MIC: return readOptionValue(io, replaceP2StartWithMicrophone);
-			case CFGKEY_LR_ACTION:
-			{
-				bool ok = readOptionValue(io, optionLRAction);
-				lrDbg("R read LR_ACTION ok");
-				(void)ok;
-				return ok;
-			}
+
 		}
 	}
 	return false;
@@ -154,8 +141,7 @@ void NesSystem::writeConfig(ConfigType type, FileIO &io)
 		writeOptionValueIfNotDefault(io, CFGKEY_OVERCLOCK_EXTRA_LINES, int16_t(postrenderscanlines), 0);
 		writeOptionValueIfNotDefault(io, CFGKEY_OVERCLOCK_VBLANK_MULTIPLIER, int8_t(vblankscanlines), 0);
 		writeOptionValueIfNotDefault(io, CFGKEY_P2_START_AS_FC_MIC, replaceP2StartWithMicrophone, false);
-		writeOptionValueIfNotDefault(io, optionLRAction);
-		lrDbg("W wrote LR_ACTION");
+
 	}
 }
 

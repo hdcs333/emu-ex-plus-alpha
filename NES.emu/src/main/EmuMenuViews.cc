@@ -1182,6 +1182,25 @@ void shutdownLanRoom(EmuApp &app)
 	shutdownLanRoomImpl(app);
 }
 
+// ---- L+R 设置：读写独立小文件，完全绕开框架会话配置机制 ----
+void saveLRActionSetting(ApplicationContext ctx, uint8_t value)
+{
+	auto f = ctx.openFileUri(FS::pathString(ctx.supportPath(), "nes-lr-action.cfg"), OpenFlags::newFile());
+	if(!f)
+		return;
+	f.write(&value, 1);
+}
+
+void loadLRActionSetting(ApplicationContext ctx, NesSystem &sys)
+{
+	auto f = ctx.openFileUri(FS::pathString(ctx.supportPath(), "nes-lr-action.cfg"));
+	if(!f)
+		return;
+	uint8_t v{};
+	if(f.read(&v, 1) == 1 && v <= 1)
+		sys.optionLRAction = v;
+}
+
 // =======================================================
 class CustomSystemActionsView : public SystemActionsView
 {
@@ -1479,9 +1498,8 @@ class CustomSystemOptionView : public SystemOptionView, public MainAppHelper
 		{
 			.defaultItemOnSelect = [this](TextMenuItem &item)
 			{
-				system().sessionOptionSet(); // 标记会话选项已修改
 				system().optionLRAction = (uint8_t)item.id.val;
-				app().saveSessionOptions(); // 立即写盘，不依赖退出/关游戏时机
+				saveLRActionSetting(attachParams().appContext(), (uint8_t)item.id.val); // 直接写小文件
 			}
 		},
 	};
