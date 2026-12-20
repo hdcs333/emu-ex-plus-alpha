@@ -24,6 +24,7 @@
 #include <fceu/utils/crc32.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <arpa/inet.h>
 #include <unistd.h>
 #include <poll.h>
@@ -800,6 +801,7 @@ struct LanRoom
 	int listenFd{-1};
 	std::atomic<int> connFd{-1};
 	std::atomic<int> latencyMs{-1};
+	std::atomic<uint32_t> gen{0}; // 会话代号：旧连接/旧线程的延迟回调不干扰新会话
 	uint16_t port{};
 	std::mutex mtx;
 	std::string status;
@@ -1100,11 +1102,16 @@ public:
 	}
 };
 
-static void lanIoLoop(int fd, LanRoom &room, bool isHost)
+static void lanIoLoop(int fd, LanRoom &room, bool isHost, uint32_t gen)
 {
+	if(room.gen.load() != gen)
+	{
+		::close(fd);
+		return;
+	}
 	NetSync::onConnected(isHost);
 	auto lastPing = std::chrono::steady_clock::now();
-	while(room.connFd.load() == fd)
+	while(room.connFd.load() == fd && room.gen.load() == gen)
 	{
 		pollfd pfd{fd, POLLIN, 0};
 		int rc = ::poll(&pfd, 1, 500);
@@ -1160,16 +1167,20 @@ static void lanIoLoop(int fd, LanRoom &room, bool isHost)
 			lastPing = now;
 		}
 	}
-	NetSync::onDisconnected();
+	if(room.gen.load() == gen)
+	{
+		NetSync::onDisconnected();
+		room.connFd.store(-1);
+		room.setStatus("peer disconnected");
+	}
 	::close(fd);
-	room.connFd.store(-1);
-	room.setStatus("peer disconnected");
 }
 
 
 static void shutdownLanRoomImpl(EmuApp &app)
 {
 	auto &room = lanRoom();
+	room.gen.fetch_add(1);             // 让旧连接线程的回调全部失效
 	room.hosting = false;              // host 线程的 accept 轮询会退出
 	if(room.connFd.load() >= 0)
 		room.connFd.store(-1);         // lanIoLoop 轮询退出后自己 close(fd)
@@ -1256,6 +1267,10 @@ void onConnected(bool isHost)
 	shared.stateReady = false;
 	shared.pendingCheats.clear();
 	shared.pendingCheatsReady = false;
+	shared.finalizedUpTo = 0;
+	shared.lastChkSentFrame = 0;
+	shared.chkCount = 0;
+	shared.snapLen.fill(0);
 	shared.rollbacks = 0;
 	shared.cv.notify_all();
 }
@@ -1300,7 +1315,7 @@ void onPacket(uint8_t type, const std::string &payload)
 				if(in != used)
 				{
 					uint32_t dist = shared.curFrame - k;
-					if(dist < SNAP_COUNT)
+					if(dist < SNAP_COUNT * 2)
 					{
 						if(!shared.needRollback || k < shared.rollbackFrame)
 							shared.rollbackFrame = k;
@@ -1375,6 +1390,41 @@ void onPacket(uint8_t type, const std::string &payload)
 			shared.cv.notify_all();
 		}
 	}
+	else if(type == PKT_SYNC_CHK)
+	{
+		if(payload.size() != 8 || shared.isHost || shared.state != RUNNING)
+			return;
+		uint32_t cf{}, cc{};
+		std::memcpy(&cf, payload.data(), 4);
+		std::memcpy(&cc, payload.data() + 4, 4);
+		if(shared.chkCount < Shared::CHK_SLOTS)
+		{
+			shared.chkFrame[shared.chkCount] = cf;
+			shared.chkCrc[shared.chkCount] = cc;
+			shared.chkCount++;
+		}
+	}
+	else if(type == PKT_SYNC_REQ)
+	{
+		// 客机发现状态不一致：房主重新发作弊+存档对齐
+		if(shared.isHost && shared.connected && shared.state != NONE)
+		{
+			shared.state = HOST_SEND_STATE;
+			shared.needRollback = false;
+			shared.cv.notify_all();
+		}
+	}
+}
+
+// 同步失败/超时：关闭当前连接，避免“本地已回单机但连接还在”的半开状态
+void abortConnection()
+{
+	auto &room = lanRoom();
+	room.setStatus("sync stopped");
+	room.setClientStatus("sync stopped");
+	int fd = room.connFd.load();
+	if(fd >= 0)
+		room.connFd.store(-1); // lanIoLoop 轮询退出后 close(fd)
 }
 
 // 主机读档或作弊变更后：触发重新对齐（发作弊列表 + 完整存档给客机）
@@ -1616,10 +1666,11 @@ private:
 		app().postMessage(4, false, std::format("LAN room open\n{}", roomAddressStr(port)));
 		if(room.worker.joinable())
 			room.worker.detach();
-		room.worker = std::thread{[appPtr = &app()]()
+		uint32_t myGen = ++room.gen;
+		room.worker = std::thread{[appPtr = &app(), myGen]()
 		{
 			auto &room = lanRoom();
-			while(room.hosting)
+			while(room.hosting && room.gen.load() == myGen)
 			{
 				pollfd pfd{room.listenFd, POLLIN, 0};
 				if(::poll(&pfd, 1, 250) <= 0)
@@ -1629,6 +1680,13 @@ private:
 				int client = ::accept(room.listenFd, reinterpret_cast<sockaddr*>(&peer), &peerLen);
 				if(client < 0)
 					continue;
+				if(room.gen.load() != myGen)
+				{
+					::close(client);
+					break;
+				}
+				int nodelay = 1;
+				setsockopt(client, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof nodelay);
 				char ipBuf[INET_ADDRSTRLEN]{};
 				inet_ntop(AF_INET, &peer.sin_addr, ipBuf, sizeof ipBuf);
 				HelloPacket hello{};
@@ -1650,7 +1708,7 @@ private:
 				writeAll(client, msg, sizeof msg);
 				room.connFd.store(client);
 				room.setStatus(std::format("player 2 connected ({})", ipBuf));
-				lanIoLoop(client, room, true);
+				lanIoLoop(client, room, true, myGen);
 			}
 		}};
 		app().showEmulation(); // 回到游戏继续跑（等待对端加入，握手后自动开始同步）
@@ -1678,7 +1736,11 @@ private:
 					return false;
 				}
 				connectToLanRoom(ipStr, (uint16_t)port);
-				app().showEmulation(); // 回到游戏继续跑（连接/握手/同步都在后台自动进行）
+				// 等文本输入弹窗关闭后，再由主线程切回游戏（避免在弹窗回调里直接切视图）
+				app().runOnMainThread([appPtr = &app()](auto)
+				{
+					appPtr->showEmulation();
+				});
 				return true;
 			});
 	}
@@ -1693,14 +1755,20 @@ private:
 		app().postMessage(4, false, std::format("Connecting to {}:{}", ip, port));
 		if(room.worker.joinable())
 			room.worker.detach();
-		room.worker = std::thread{[appPtr = &app(), ip, port]()
+		uint32_t myGen = ++room.gen;
+		room.worker = std::thread{[appPtr = &app(), ip, port, myGen]()
 		{
 			auto &room = lanRoom();
+			auto fail = [&](std::string msg)
+			{
+				room.setClientStatus(std::move(msg));
+				if(room.gen.load() == myGen)
+					NetSync::shared.netplayMode.store(false);
+			};
 			int fd = socket(AF_INET, SOCK_STREAM, 0);
 			if(fd < 0)
 			{
-				room.setClientStatus(std::format("socket() failed (errno {})", errno));
-				NetSync::shared.netplayMode.store(false);
+				fail(std::format("socket() failed (errno {})", errno));
 				return;
 			}
 			sockaddr_in addr{};
@@ -1709,8 +1777,7 @@ private:
 			if(inet_pton(AF_INET, ip.c_str(), &addr.sin_addr) != 1)
 			{
 				::close(fd);
-				room.setClientStatus("invalid IP address");
-				NetSync::shared.netplayMode.store(false);
+				fail("invalid IP address");
 				return;
 			}
 			auto flags = fcntl(fd, F_GETFL, 0);
@@ -1722,8 +1789,7 @@ private:
 				if(::poll(&pfd, 1, 8000) <= 0)
 				{
 					::close(fd);
-					room.setClientStatus("connect timeout");
-					NetSync::shared.netplayMode.store(false);
+					fail("connect timeout");
 					return;
 				}
 				int err = 0;
@@ -1732,18 +1798,23 @@ private:
 				if(err)
 				{
 					::close(fd);
-					room.setClientStatus(std::format("connect failed (errno {})", err));
-					NetSync::shared.netplayMode.store(false);
+					fail(std::format("connect failed (errno {})", err));
 					return;
 				}
 			}
 			else if(rc < 0)
 			{
 				::close(fd);
-				room.setClientStatus(std::format("connect failed (errno {})", errno));
-				NetSync::shared.netplayMode.store(false);
+				fail(std::format("connect failed (errno {})", errno));
 				return;
 			}
+			if(room.gen.load() != myGen)
+			{
+				::close(fd);
+				return;
+			}
+			int nodelay = 1;
+			setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof nodelay);
 			auto [crc, size] = romFingerprint(std::string{appPtr->system().contentLocation()});
 			HelloPacket hello{};
 			hello.crc = crc;
@@ -1751,28 +1822,30 @@ private:
 			if(!writeAll(fd, &hello, sizeof hello))
 			{
 				::close(fd);
-				room.setClientStatus("send hello failed");
-				NetSync::shared.netplayMode.store(false);
+				fail("send hello failed");
 				return;
 			}
 			char reply[32]{};
 			if(!readAll(fd, reply, sizeof "ROM OK", 5000))
 			{
 				::close(fd);
-				room.setClientStatus("no reply from host");
-				NetSync::shared.netplayMode.store(false);
+				fail("no reply from host");
 				return;
 			}
 			if(std::string_view{reply} != "ROM OK")
 			{
 				::close(fd);
-				room.setClientStatus(std::string{reply});
-				NetSync::shared.netplayMode.store(false);
+				fail(std::string{reply});
+				return;
+			}
+			if(room.gen.load() != myGen)
+			{
+				::close(fd);
 				return;
 			}
 			room.connFd.store(fd);
 			room.setClientStatus("connected, you are player 2");
-			lanIoLoop(fd, room, false);
+			lanIoLoop(fd, room, false, myGen);
 		}};
 	}
 

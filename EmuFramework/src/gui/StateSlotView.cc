@@ -116,7 +116,7 @@ void StateSlotView::refreshSlot(int slot)
 		app.setStateSlot(slot);
 		log.info("set state slot:{}", app.stateSlot());
 		slotHeading.compile(slotHeadingName(app));
-		load.setActive(fileExists);
+		load.setActive(sys.stateExists(app.stateSlot()));
 		postDraw();
 	}};
 	if(slot == app.stateSlot())
