@@ -341,6 +341,7 @@ void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext
 			audio.manager.endSession();
 			saveConfigFile(ctx);
 			saveSystemOptions();
+			saveSessionOptions(); // 退出时也保存会话选项（否则只有关闭游戏才会写盘）
 			if(!backgrounded || (backgrounded && !keepBluetoothActive))
 				closeBluetoothConnections();
 			onEvent(ctx, FreeCachesEvent{false});
