@@ -27,6 +27,7 @@ module;
 #include <fceu/state.h>
 #include "LanChat.hh" // initLanChat 为普通符号（定义在 EmuMenuViews.cc）
 #undef PS
+#include "NetSync.hh" // 联机帧同步共享状态（普通符号）
 
 module system;
 import io;
@@ -390,10 +391,259 @@ void NesSystem::renderVideo(EmuSystemTaskContext taskCtx, EmuVideo &video, uint8
 	img.endFrame();
 }
 
+// ===================== 联机帧同步（预测回滚） =====================
+namespace
+{
+
+// 单机模式：从物理按键状态计算 padData（含 L+R 过滤），每个玩家 8 位
+uint32_t nesSoloPadData(const NesSystem &sys)
+{
+	uint32_t eff = sys.physicalPadData;
+	if(sys.optionLRAction == 1)
+	{
+		constexpr uint32_t LR_MASK = 0x40u | 0x80u;
+		for(int p = 0; p < 4; p++)
+		{
+			auto shift = (uint32_t)p * 8;
+			if(((eff >> shift) & LR_MASK) == LR_MASK)
+				eff &= ~(LR_MASK << shift);
+		}
+	}
+	return eff;
+}
+
+// 本地玩家（P1 控制器）这一帧的输入字节
+uint8_t nesLocalInputByte(const NesSystem &sys)
+{
+	uint8_t b = uint8_t(sys.physicalPadData & 0xFF);
+	if(sys.optionLRAction == 1 && (b & 0xC0) == 0xC0)
+		b &= uint8_t(~0xC0);
+	return b;
+}
+
+// 房主：本机输入 = P1，对端输入 = P2；客机：对端 = P1，本机 = P2
+uint32_t nesCombinePad(const NetSync::Shared &s, uint8_t local, uint8_t remote)
+{
+	return s.isHost ? (uint32_t(local) | (uint32_t(remote) << 8))
+		: (uint32_t(remote) | (uint32_t(local) << 8));
+}
+
+// 未压缩存档（大小固定 = saveStateSize）
+uint32_t nesSaveStateToBuf(uint8_t *dst, uint32_t cap)
+{
+	if(!dst || !cap)
+		return 0;
+	std::span<uint8_t> buff{dst, cap};
+	EmuFileIO memFile{buff};
+	if(!FCEUSS_SaveMS(&memFile, 0))
+		return 0;
+	auto n = memFile.ftell();
+	return n > 0 && (uint32_t)n <= cap ? (uint32_t)n : 0;
+}
+
+bool nesLoadStateFromBuf(const uint8_t *src, uint32_t size)
+{
+	if(!src || size < 16)
+		return false;
+	std::span<uint8_t> buff{const_cast<uint8_t*>(src), size};
+	EmuFileIO memFile{buff};
+	return FCEUSS_LoadFP(&memFile, SSLOADPARAM_NOBACKUP) != 0;
+}
+
+void nesSyncResetRun(NetSync::Shared &s, uint32_t stateSize)
+{
+	s.curFrame = 0;
+	s.needRollback = false;
+	s.rollbackFrame = 0;
+	s.localIn.fill(0);
+	s.remoteIn.fill(0);
+	s.remoteUsed.fill(0);
+	s.remoteHave.fill(0);
+	s.remoteTag.fill(0xFFFFFFFFu);
+	s.lastRemoteInput = 0;
+	s.rollbacks = 0;
+	s.snapSize = stateSize;
+	if(stateSize)
+		s.snapshots.assign(size_t(NetSync::SNAP_COUNT) * stateSize, 0);
+	else
+		s.snapshots.clear();
+}
+
+void nesSaveSnapshot(NetSync::Shared &s, uint32_t frame)
+{
+	if(!s.snapSize || s.snapshots.size() < size_t(NetSync::SNAP_COUNT) * s.snapSize)
+		return;
+	auto *dst = s.snapshots.data() + size_t(frame % NetSync::SNAP_COUNT) * s.snapSize;
+	nesSaveStateToBuf(dst, s.snapSize);
+}
+
+void nesSyncRunFrame(EmuSystemTaskContext taskCtx, NesSystem &sys, EmuVideo *video, EmuAudio *audio, bool skip)
+{
+	auto holder = static_cast<NesSystemHolder&>(sys);
+	auto &s = NetSync::shared;
+	std::unique_lock lk(s.mtx);
+
+	for(;;)
+	{
+		switch(s.state)
+		{
+			case NetSync::NONE:
+			{
+				lk.unlock();
+				sys.padData = nesSoloPadData(sys);
+				FCEUI_Emulate(taskCtx, holder, video, skip, audio);
+				return;
+			}
+			case NetSync::HOST_SEND_STATE:
+			{
+				uint32_t cap = (uint32_t)sys.saveStateSize;
+				std::vector<uint8_t> data(cap);
+				uint32_t n = nesSaveStateToBuf(data.data(), cap);
+				if(!n)
+				{
+					s.state = NetSync::NONE; s.active = false;
+					break;
+				}
+				data.resize(n);
+				uint32_t total = n;
+				// 先切到等 ACK 再发：避免对端的 ACK 在发送过程中先到而被忽略
+				s.state = NetSync::HOST_WAIT_ACK;
+				lk.unlock();
+				bool ok = NetSync::sendPacket(NetSync::PKT_STATE_BEGIN, &total, 4);
+				for(uint32_t off = 0; ok && off < total; off += NetSync::STATE_CHUNK_SIZE)
+				{
+					uint32_t len = std::min<uint32_t>(NetSync::STATE_CHUNK_SIZE, total - off);
+					std::vector<uint8_t> chunk(size_t(4) + len);
+					std::memcpy(chunk.data(), &off, 4);
+					std::memcpy(chunk.data() + 4, data.data() + off, len);
+					ok = NetSync::sendPacket(NetSync::PKT_STATE_CHUNK, chunk.data(), chunk.size());
+				}
+				lk.lock();
+				if(!ok)
+					s.state = NetSync::NONE; s.active = false;
+				break;
+			}
+			case NetSync::HOST_WAIT_ACK:
+			{
+				bool done = s.cv.wait_for(lk, std::chrono::seconds(10), [&]{ return s.state != NetSync::HOST_WAIT_ACK; });
+				if(!done)
+					s.state = NetSync::NONE; s.active = false;
+				break;
+			}
+			case NetSync::HOST_SEND_GO:
+			{
+				nesSyncResetRun(s, (uint32_t)sys.saveStateSize);
+				lk.unlock();
+				NetSync::sendPacket(NetSync::PKT_GO, nullptr, 0);
+				lk.lock();
+				s.state = NetSync::RUNNING;
+				break;
+			}
+			case NetSync::CLIENT_WAIT_STATE:
+			{
+				bool done = s.cv.wait_for(lk, std::chrono::seconds(15), [&]{ return s.state != NetSync::CLIENT_WAIT_STATE; });
+				if(!done)
+					s.state = NetSync::NONE; s.active = false;
+				break;
+			}
+			case NetSync::CLIENT_LOAD_STATE:
+			{
+				std::vector<uint8_t> data = std::move(s.stateData);
+				s.stateData.clear();
+				s.stateReady = false;
+				bool ok = false;
+				lk.unlock();
+				try { ok = nesLoadStateFromBuf(data.data(), (uint32_t)data.size()); } catch(...) { ok = false; }
+				lk.lock();
+				if(ok)
+				{
+					nesSyncResetRun(s, (uint32_t)sys.saveStateSize);
+					s.state = NetSync::CLIENT_WAIT_GO;
+					lk.unlock();
+					NetSync::sendPacket(NetSync::PKT_STATE_ACK, nullptr, 0);
+					lk.lock();
+				}
+				else
+				{
+					s.state = NetSync::NONE; s.active = false;
+				}
+				break;
+			}
+			case NetSync::CLIENT_WAIT_GO:
+			{
+				bool done = s.cv.wait_for(lk, std::chrono::seconds(15), [&]{ return s.state != NetSync::CLIENT_WAIT_GO; });
+				if(!done)
+					s.state = NetSync::NONE; s.active = false;
+				break;
+			}
+			case NetSync::RUNNING:
+				goto doFrame;
+			default:
+				s.state = NetSync::NONE; s.active = false;
+				break;
+		}
+	}
+
+doFrame:
+	uint32_t f = s.curFrame;
+	// 1) 回滚：用刚到手的对端真实输入重算受影响的帧（不渲染、不播音）
+	if(s.needRollback)
+	{
+		uint32_t R = s.rollbackFrame;
+		s.needRollback = false;
+		if(R < f && f - R < NetSync::SNAP_COUNT && s.snapSize)
+		{
+			const uint8_t *snap = s.snapshots.data() + size_t(R % NetSync::SNAP_COUNT) * s.snapSize;
+			if(nesLoadStateFromBuf(snap, s.snapSize))
+			{
+				for(uint32_t k = R; k < f; k++)
+				{
+					auto idx = k % NetSync::RING_SIZE;
+					uint8_t local = s.localIn[idx];
+					uint8_t remote = (s.remoteHave[idx] && s.remoteTag[idx] == k) ? s.remoteIn[idx] : s.remoteUsed[idx];
+					s.remoteUsed[idx] = remote;
+					sys.padData = nesCombinePad(s, local, remote);
+					FCEUI_Emulate(taskCtx, holder, nullptr, 0, nullptr);
+					nesSaveSnapshot(s, k + 1);
+				}
+				s.rollbacks++;
+			}
+		}
+	}
+	// 2) 采样本地输入（立即生效：本帧直接用）
+	uint8_t local = nesLocalInputByte(sys);
+	auto idx = f % NetSync::RING_SIZE;
+	s.localIn[idx] = local;
+	// 3) 对端输入：真实已到直接用，否则预测（保持上一次收到的输入）
+	uint8_t remote = (s.remoteHave[idx] && s.remoteTag[idx] == f) ? s.remoteIn[idx] : s.lastRemoteInput;
+	s.remoteUsed[idx] = remote;
+	// 4) 保存当前帧开始前的快照（用于日后回滚到这一帧）
+	nesSaveSnapshot(s, f);
+	// 5) 组合 padData 交给 fceu
+	sys.padData = nesCombinePad(s, local, remote);
+	// 6) 每 2 帧发送一次本地输入：奇数帧时打包 [f-1, f]
+	bool sendBatch = (f & 1) == 1;
+	uint8_t batch[6]{};
+	if(sendBatch)
+	{
+		uint32_t base = f - 1;
+		std::memcpy(batch, &base, 4);
+		batch[4] = s.localIn[(f - 1) % NetSync::RING_SIZE];
+		batch[5] = local;
+	}
+	s.curFrame = f + 1;
+	lk.unlock();
+	if(sendBatch)
+		NetSync::sendPacket(NetSync::PKT_INPUT_BATCH, batch, sizeof batch);
+	FCEUI_Emulate(taskCtx, holder, video, skip, audio);
+}
+
+} // namespace
+
 void NesSystem::runFrame(EmuSystemTaskContext taskCtx, EmuVideo *video, EmuAudio *audio)
 {
 	bool skip = !video && !optionCompatibleFrameskip;
-	FCEUI_Emulate(taskCtx, static_cast<NesSystemHolder&>(*this), video, skip, audio);
+	nesSyncRunFrame(taskCtx, *this, video, audio, skip);
 }
 
 void NesSystem::renderFramebuffer(EmuVideo &video)

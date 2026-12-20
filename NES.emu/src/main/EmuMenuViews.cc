@@ -38,6 +38,7 @@
 #include <fstream>
 #include <cstring>
 #include <chrono>
+#include "NetSync.hh"
 import system;
 import emuex;
 import imagine;
@@ -1084,8 +1085,9 @@ public:
 	}
 };
 
-static void lanIoLoop(int fd, LanRoom &room)
+static void lanIoLoop(int fd, LanRoom &room, bool isHost)
 {
+	NetSync::onConnected(isHost);
 	auto lastPing = std::chrono::steady_clock::now();
 	while(room.connFd.load() == fd)
 	{
@@ -1129,6 +1131,10 @@ static void lanIoLoop(int fd, LanRoom &room)
 			if(rtt >= 0 && rtt < 60000)
 				room.latencyMs.store(rtt);
 		}
+		else
+		{
+			NetSync::onPacket(type, payload);
+		}
 		auto now = std::chrono::steady_clock::now();
 		if(now - lastPing > std::chrono::seconds{2})
 		{
@@ -1139,6 +1145,7 @@ static void lanIoLoop(int fd, LanRoom &room)
 			lastPing = now;
 		}
 	}
+	NetSync::onDisconnected();
 	::close(fd);
 	room.connFd.store(-1);
 	room.setStatus("peer disconnected");
@@ -1158,6 +1165,7 @@ static void shutdownLanRoomImpl(EmuApp &app)
 	}
 	if(room.worker.joinable())
 		room.worker.detach();          // 不 join：握手 readAll 最长 5 秒，避免卡住 UI
+	NetSync::onDisconnected();
 	room.setStatus("");
 	room.setClientStatus("");
 	room.latencyMs.store(-1);
@@ -1181,6 +1189,151 @@ void shutdownLanRoom(EmuApp &app)
 {
 	shutdownLanRoomImpl(app);
 }
+
+// ===================== 联机帧同步（预测回滚）网络侧 =====================
+namespace NetSync
+{
+
+Shared shared;
+
+bool sendPacket(uint8_t type, const void *data, size_t size)
+{
+	if(size > 0xFFFF)
+		return false;
+	auto &room = lanRoom();
+	int fd = room.connFd.load();
+	if(fd < 0)
+		return false;
+	std::string payload(size, '\0');
+	if(size)
+		std::memcpy(payload.data(), data, size);
+	std::scoped_lock lock{room.sendMtx};
+	return sendFrame(fd, type, payload);
+}
+
+void onConnected(bool isHost)
+{
+	std::lock_guard lk(shared.mtx);
+	shared.isHost = isHost;
+	shared.connected = true;
+	shared.active = true;
+	shared.state = isHost ? HOST_SEND_STATE : CLIENT_WAIT_STATE;
+	shared.curFrame = 0;
+	shared.needRollback = false;
+	shared.rollbackFrame = 0;
+	shared.localIn.fill(0);
+	shared.remoteIn.fill(0);
+	shared.remoteUsed.fill(0);
+	shared.remoteHave.fill(0);
+	shared.remoteTag.fill(0xFFFFFFFFu);
+	shared.lastRemoteInput = 0;
+	shared.stateData.clear();
+	shared.stateTotal = 0;
+	shared.stateGot = 0;
+	shared.stateReady = false;
+	shared.rollbacks = 0;
+	shared.cv.notify_all();
+}
+
+void onDisconnected()
+{
+	std::lock_guard lk(shared.mtx);
+	shared.connected = false;
+	shared.active = false;
+	shared.state = NONE;
+	shared.stateReady = false;
+	shared.stateData.clear();
+	shared.cv.notify_all();
+}
+
+void onPacket(uint8_t type, const std::string &payload)
+{
+	std::lock_guard lk(shared.mtx);
+	if(type == PKT_INPUT_BATCH)
+	{
+		if(payload.size() != 6 || shared.state != RUNNING)
+			return;
+		uint32_t base{};
+		std::memcpy(&base, payload.data(), 4);
+		uint8_t in0 = (uint8_t)payload[4];
+		uint8_t in1 = (uint8_t)payload[5];
+		auto store = [&](uint32_t k, uint8_t in)
+		{
+			auto idx = k % RING_SIZE;
+			shared.remoteIn[idx] = in;
+			shared.remoteHave[idx] = 1;
+			shared.remoteTag[idx] = k;
+			if(k < shared.curFrame)
+			{
+				uint8_t used = shared.remoteUsed[idx];
+				if(in != used)
+				{
+					uint32_t dist = shared.curFrame - k;
+					if(dist < SNAP_COUNT)
+					{
+						if(!shared.needRollback || k < shared.rollbackFrame)
+							shared.rollbackFrame = k;
+						shared.needRollback = true;
+					}
+				}
+			}
+		};
+		store(base, in0);
+		store(base + 1, in1);
+		shared.lastRemoteInput = in1;
+		shared.cv.notify_all();
+	}
+	else if(type == PKT_STATE_BEGIN)
+	{
+		if(payload.size() < 4)
+			return;
+		uint32_t total{};
+		std::memcpy(&total, payload.data(), 4);
+		if(total == 0 || total > 64u * 1024 * 1024)
+			return;
+		shared.stateData.assign(total, 0);
+		shared.stateTotal = total;
+		shared.stateGot = 0;
+		shared.stateReady = false;
+	}
+	else if(type == PKT_STATE_CHUNK)
+	{
+		if(payload.size() <= 4 || !shared.stateTotal)
+			return;
+		uint32_t off{};
+		std::memcpy(&off, payload.data(), 4);
+		size_t len = payload.size() - 4;
+		if(off > shared.stateTotal || len > shared.stateTotal - off)
+			return;
+		std::memcpy(shared.stateData.data() + off, payload.data() + 4, len);
+		shared.stateGot += (uint32_t)len;
+		if(shared.stateGot >= shared.stateTotal)
+		{
+			shared.stateReady = true;
+			if(shared.state == CLIENT_WAIT_STATE)
+				shared.state = CLIENT_LOAD_STATE;
+			shared.cv.notify_all();
+		}
+	}
+	else if(type == PKT_STATE_ACK)
+	{
+		if(shared.isHost && shared.state == HOST_WAIT_ACK)
+		{
+			shared.state = HOST_SEND_GO;
+			shared.cv.notify_all();
+		}
+	}
+	else if(type == PKT_GO)
+	{
+		if(!shared.isHost && shared.state == CLIENT_WAIT_GO)
+		{
+			shared.state = RUNNING;
+			shared.cv.notify_all();
+		}
+	}
+}
+
+} // namespace NetSync
 
 // ---- L+R 设置：读写独立小文件，完全绕开框架会话配置机制 ----
 void saveLRActionSetting(ApplicationContext ctx, uint8_t value)
@@ -1327,9 +1480,10 @@ private:
 				writeAll(client, msg, sizeof msg);
 				room.connFd.store(client);
 				room.setStatus(std::format("player 2 connected ({})", ipBuf));
-				lanIoLoop(client, room);
+				lanIoLoop(client, room, true);
 			}
 		}};
+		app().showEmulation(); // 回到游戏继续跑（等待对端加入，握手后自动开始同步）
 	}
 
 	// ---------- 加入房间 ----------
@@ -1354,6 +1508,7 @@ private:
 					return false;
 				}
 				connectToLanRoom(ipStr, (uint16_t)port);
+				app().showEmulation(); // 回到游戏继续跑（连接/握手/同步都在后台自动进行）
 				return true;
 			});
 	}
@@ -1438,7 +1593,7 @@ private:
 			}
 			room.connFd.store(fd);
 			room.setClientStatus("connected, you are player 2");
-			lanIoLoop(fd, room);
+			lanIoLoop(fd, room, false);
 		}};
 	}
 

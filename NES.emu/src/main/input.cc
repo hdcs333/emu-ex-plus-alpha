@@ -17,6 +17,7 @@ module;
 #include <fceu/driver.h>
 #include <fceu/fceu.h>
 #include <fceu/fds.h>
+#include "NetSync.hh"
 
 module system;
 
@@ -135,7 +136,9 @@ void NesSystem::handleInputAction(EmuApp *app, InputAction a)
 					eff &= ~(LR_MASK << shift); // 两个都释放
 			}
 		}
-		padData = eff;
+		// 联机同步期间 padData 由同步器每帧设置，输入线程不能直接改（避免竞态）
+		if(!NetSync::shared.active.load(std::memory_order_relaxed))
+			padData = eff;
 	}
 }
 
