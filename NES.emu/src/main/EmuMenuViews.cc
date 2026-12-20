@@ -1478,8 +1478,9 @@ class CustomSystemOptionView : public SystemOptionView, public MainAppHelper
 		{
 			.defaultItemOnSelect = [this](TextMenuItem &item)
 			{
-				system().sessionOptionSet(); // 标记会话选项已修改，退出时才会写盘
+				system().sessionOptionSet(); // 标记会话选项已修改
 				system().optionLRAction = (uint8_t)item.id.val;
+				app().saveSessionOptions(); // 立即写盘，不依赖退出/关游戏时机
 			}
 		},
 	};

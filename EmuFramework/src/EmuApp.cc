@@ -1042,8 +1042,12 @@ void EmuApp::deleteSessionOptions()
 
 void EmuApp::saveSessionOptions()
 {
+	uiDbg("S saveSessionOptions enter");
 	if(!system().sessionOptionsAreSet())
+	{
+		uiDbg("S1 skip: sessionOptionsAreSet=false");
 		return;
+	}
 	auto configFilePath = sessionConfigPath();
 	try
 	{
@@ -1051,6 +1055,7 @@ void EmuApp::saveSessionOptions()
 		auto configFile = ctx.openFileUri(configFilePath, OpenFlags::newFile());
 		writeConfigHeader(configFile);
 		system().writeConfig(ConfigType::SESSION, configFile);
+		uiDbg("S2 wrote system session options");
 		writeOptionValueIfNotDefault(configFile, saveStateSlot);
 		inputManager.writeSessionConfig(configFile);
 		system().resetSessionOptionsSet();
