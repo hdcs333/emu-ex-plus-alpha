@@ -18,6 +18,7 @@
 #include <emuframework/AppKeyCode.hh>
 #include <emuframework/VController.hh>
 #include <imagine/input/TextField.hh>
+#include <fstream>
 #include <emuframework/MainMenuView.hh>
 #include "../WindowData.hh"
 import imagine;
@@ -28,6 +29,14 @@ namespace EmuEx
 using namespace IG;
 
 constexpr SystemLogger log{"EmuViewController"};
+
+// 临时调试日志：定位“游戏运行中切界面”的卡点（用完后删除）
+static void uiDbg(const char *msg)
+{
+	std::ofstream f{"/sdcard/Exagear/nes.emu/ui_debug.log", std::ios::app};
+	if(f)
+		f << msg << "\n";
+}
 
 EmuViewController::EmuViewController(ViewAttachParams viewAttach,
 	VController &vCtrl, EmuVideoLayer &videoLayer, EmuSystem &sys):
@@ -208,6 +217,7 @@ void EmuViewController::configureWindowForEmulation(Window& win, bool running)
 
 void EmuViewController::showEmulationView()
 {
+	uiDbg("G showEmulationView enter");
 	if(showingEmulation)
 		return;
 	viewStack.top().onHide();
@@ -219,10 +229,12 @@ void EmuViewController::showEmulationView()
 	inputView.resetInput();
 	placeEmuViews();
 	inputView.setSystemGestureExclusion(true);
+	uiDbg("G2 showEmulationView done");
 }
 
 void EmuViewController::showMenuView(bool updateTopView)
 {
+	uiDbg("C showMenuView enter");
 	if(!showingEmulation)
 		return;
 	showingEmulation = false;

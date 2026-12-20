@@ -13,6 +13,7 @@
 	You should have received a copy of the GNU General Public License
 	along with EmuFramework.  If not, see <http://www.gnu.org/licenses/> */
 
+#include <fstream>
 #include <emuframework/EmuApp.hh>
 #include <emuframework/MainMenuView.hh>
 #include <emuframework/LoadProgressView.hh>
@@ -38,6 +39,14 @@ using namespace IG;
 
 constexpr SystemLogger log{"App"};
 static EmuApp *gAppPtr{};
+
+// 临时调试日志：定位“游戏运行中切界面”的卡点（用完后删除）
+static void uiDbg(const char *msg)
+{
+	std::ofstream f{"/sdcard/Exagear/nes.emu/ui_debug.log", std::ios::app};
+	if(f)
+		f << msg << "\n";
+}
 constexpr float pausedVideoBrightnessScale = .75f;
 
 EmuApp::EmuApp(ApplicationInitParams initParams, ApplicationContext &ctx):
@@ -638,18 +647,26 @@ void EmuApp::runBenchmarkOneShot(EmuVideo &video)
 
 void EmuApp::showEmulation()
 {
+	uiDbg("E showEmulation enter");
 	if(viewController().isShowingEmulation() || !system().hasContent())
+	{
+		uiDbg("E1 showEmulation early return");
 		return;
+	}
 	configureAppForEmulation(true);
+	uiDbg("F configureAppForEmulation(true) done");
 	resetInput();
 	inputManager.vController.applySavedButtonAlpha();
 	viewController().emuView.setShowFrameTimingStats(showFrameTimingStats);
 	viewController().showEmulationView();
+	uiDbg("H showEmulationView done");
 	startEmulation();
+	uiDbg("K showEmulation done");
 }
 
 void EmuApp::startEmulation()
 {
+	uiDbg("I startEmulation enter");
 	if(!viewController().isShowingEmulation())
 		return;
 	videoLayer.setBrightnessScale(1.f);
@@ -662,6 +679,11 @@ void EmuApp::startEmulation()
 		// 暂停后恢复时卡死（PAUSED 也算 started）。
 		system().start(*this);
 		systemTask.start(emuWindow());
+		uiDbg("J startEmulation system started");
+	}
+	else
+	{
+		uiDbg("J2 startEmulation skipped start (ACTIVE)");
 	}
 	setCPUNeedsLowLatency(appContext(), true);
 	gameManager.setGameState({.mode = GameStateMode::GameplayInterruptible});
@@ -669,12 +691,17 @@ void EmuApp::startEmulation()
 
 void EmuApp::showUI(bool updateTopView)
 {
+	uiDbg("A showUI enter");
 	if(!viewController().isShowingEmulation())
 		return;
-	pauseEmulation();
+	if(pauseForViews)
+		pauseEmulation();
+	uiDbg("A1 showUI pause step done");
 	configureAppForEmulation(false);
+	uiDbg("B configureAppForEmulation(false) done");
 	videoLayer.setBrightnessScale(menuVideoBrightnessScale);
 	viewController().showMenuView(updateTopView);
+	uiDbg("D showMenuView done");
 }
 
 void EmuApp::pauseEmulation()

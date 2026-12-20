@@ -1226,6 +1226,7 @@ private:
 		room.port = port;
 		room.hosting = true;
 		room.setStatus(std::format("open on {}", roomAddressStr(port)));
+		app().pauseForViews = false; // 联机期间打开界面也不暂停
 		app().pauseUnfocused = false; // 联机期间不要因失焦暂停
 		app().postMessage(4, false, std::format("LAN room open\n{}", roomAddressStr(port)));
 		if(room.worker.joinable())
@@ -1299,6 +1300,7 @@ private:
 	{
 		auto &room = lanRoom();
 		app().pauseUnfocused = false; // 进入多人游戏：不因失焦暂停
+		app().pauseForViews = false;  // 联机期间打开界面也不暂停
 		room.setClientStatus(std::format("connecting to {}:{}", ip, port));
 		app().postMessage(4, false, std::format("Connecting to {}:{}", ip, port));
 		if(room.worker.joinable())
@@ -1406,9 +1408,15 @@ public:
 		SystemActionsView::onShow();
 		refreshFDSItem();
 		if(!lanRoom().hosting && lanRoom().connFd.load() < 0)
+		{
 			app().pauseUnfocused = true; // 未联机时恢复默认（失焦暂停）
+			app().pauseForViews = true;
+		}
 		else
+		{
 			app().pauseUnfocused = false; // 联机期间失焦不暂停（弹键盘等）
+			app().pauseForViews = false;  // 联机期间打开界面也不暂停
+		}
 		if(lanRoom().hosting)
 			lanRoom().setStatus(std::format("open on {}", roomAddressStr(lanRoom().port)));
 		auto hostStatus = lanRoom().getStatus();
