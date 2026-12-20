@@ -125,21 +125,14 @@ void NesSystem::handleInputAction(EmuApp *app, InputAction a)
 		// 不能直接清 padData，否则松开其中一个键后另一个键会丢失；
 		// 每次事件（按下或松开）后重算，保证任何一帧都不会把 Left+Right 同时交给模拟器。
 		uint32_t eff = physicalPadData;
-		if(optionLRAction)
+		if(optionLRAction == 1) // Disable L+R
 		{
 			constexpr uint32_t LR_MASK = 0x40u | 0x80u; // bit6=Left, bit7=Right
 			for(int p = 0; p < 4; p++)
 			{
 				auto shift = playerInputShift(p);
 				if(((eff >> shift) & LR_MASK) == LR_MASK)
-				{
-					switch(optionLRAction)
-					{
-						case 1: eff &= ~(LR_MASK << shift); break; // Disable L+R：两个都释放
-						case 2: eff &= ~(0x80u << shift); break;   // L+R -> L：清 Right
-						case 3: eff &= ~(0x40u << shift); break;   // L+R -> R：清 Left
-					}
-				}
+					eff &= ~(LR_MASK << shift); // 两个都释放
 			}
 		}
 		padData = eff;

@@ -1431,12 +1431,10 @@ class CustomSystemOptionView : public SystemOptionView, public MainAppHelper
 		}
 	};
 
-	TextMenuItem lrActionItem[4]
+	TextMenuItem lrActionItem[2]
 	{
 		{"Allow L+R",   attachParams(), {.id = 0}},
 		{"Disable L+R", attachParams(), {.id = 1}},
-		{"L+R -> L",    attachParams(), {.id = 2}},
-		{"L+R -> R",    attachParams(), {.id = 3}},
 	};
 	MultiChoiceMenuItem lrAction
 	{
