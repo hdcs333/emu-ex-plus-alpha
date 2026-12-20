@@ -1476,7 +1476,11 @@ class CustomSystemOptionView : public SystemOptionView, public MainAppHelper
 		MenuId{system().optionLRAction},
 		lrActionItem,
 		{
-			.defaultItemOnSelect = [this](TextMenuItem &item) { system().optionLRAction = (uint8_t)item.id.val; }
+			.defaultItemOnSelect = [this](TextMenuItem &item)
+			{
+				system().sessionOptionSet(); // 标记会话选项已修改，退出时才会写盘
+				system().optionLRAction = (uint8_t)item.id.val;
+			}
 		},
 	};
 
