@@ -98,6 +98,7 @@ bool NesSystem::readConfig(ConfigType type, MapIO &io, unsigned key)
 			case CFGKEY_OVERCLOCK_VBLANK_MULTIPLIER: return readOptionValue<int8_t>(io,
 				[&](auto v){if(v >= 0 && v <= maxVBlankMultiplier) vblankscanlines = v;});
 			case CFGKEY_P2_START_AS_FC_MIC: return readOptionValue(io, replaceP2StartWithMicrophone);
+			case CFGKEY_LR_ACTION: return readOptionValue(io, optionLRAction);
 		}
 	}
 	return false;
@@ -138,6 +139,7 @@ void NesSystem::writeConfig(ConfigType type, FileIO &io)
 		writeOptionValueIfNotDefault(io, CFGKEY_OVERCLOCK_EXTRA_LINES, int16_t(postrenderscanlines), 0);
 		writeOptionValueIfNotDefault(io, CFGKEY_OVERCLOCK_VBLANK_MULTIPLIER, int8_t(vblankscanlines), 0);
 		writeOptionValueIfNotDefault(io, CFGKEY_P2_START_AS_FC_MIC, replaceP2StartWithMicrophone, false);
+		writeOptionValueIfNotDefault(io, optionLRAction);
 	}
 }
 
