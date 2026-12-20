@@ -510,8 +510,7 @@ char EmuSystem::saveSlotCharUpper(int slot) const
 
 void EmuSystem::sessionOptionSet()
 {
-	if(!hasContent())
-		return;
+	// 不要求已加载内容：主菜单里改系统选项（如 L+R Settings）也应保存
 	sessionOptionsSet = true;
 }
 
