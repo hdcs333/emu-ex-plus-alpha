@@ -1453,6 +1453,7 @@ public:
 };
 class CustomSystemOptionView : public SystemOptionView, public MainAppHelper
 {
+	using MainAppHelper::app;
 	using MainAppHelper::system;
 
 	BoolMenuItem skipFdcAccess
