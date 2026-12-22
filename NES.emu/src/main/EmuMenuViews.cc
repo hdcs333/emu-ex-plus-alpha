@@ -794,6 +794,18 @@ struct HelloPacket
 	uint64_t size{};
 };
 
+static constexpr size_t helloReplySize = 64;
+
+// 固定 64 字节、以 0 填充的握手回复：客户端按固定长度读，避免中文 UTF-8 被截断
+static void sendHelloReply(int fd, std::string_view msg)
+{
+	char buf[helloReplySize]{};
+	if(msg.size() > helloReplySize - 1)
+		msg = msg.substr(0, helloReplySize - 1);
+	std::memcpy(buf, msg.data(), msg.size());
+	writeAll(fd, buf, helloReplySize);
+}
+
 struct LanRoom
 {
 	std::atomic<bool> hosting{};
@@ -1619,8 +1631,34 @@ private:
 	TextMenuItem hostOnLan
 	{
 		"创建局域网房间", attachParams(),
-		[this](Input::Event e) { startLanHost(); }
+		[this](Input::Event e) { promptHostPort(e); }
 	};
+
+	void promptHostPort(Input::Event e)
+	{
+		pushAndShowNewCollectValueInputView<const char*>(attachParams(), e, "端口号（1-65535）", "7777",
+			[this](CollectTextInputView &, auto text)
+			{
+				std::string portStr{std::string_view{text}};
+				bool digitsOk = !portStr.empty() && portStr.size() <= 5;
+				for(char c : portStr)
+				{
+					if(c < '0' || c > '9')
+					{
+						digitsOk = false;
+						break;
+					}
+				}
+				int port = digitsOk ? std::atoi(portStr.c_str()) : -1;
+				if(port <= 0 || port > 65535)
+				{
+					app().postMessage("端口无效");
+					return false;
+				}
+				startLanHost((uint16_t)port);
+				return true;
+			});
+	}
 
 	TextMenuItem joinRoom
 	{
@@ -1629,7 +1667,7 @@ private:
 	};
 
 	// ---------- 房主：对局域网开放 ----------
-	void startLanHost()
+	void startLanHost(uint16_t port)
 	{
 		auto &room = lanRoom();
 		if(room.hosting)
@@ -1637,7 +1675,6 @@ private:
 			app().postMessage(4, false, std::format("局域网房间已开启，端口 {}", room.port));
 			return;
 		}
-		uint16_t port = 7777;
 		int fd = socket(AF_INET, SOCK_STREAM, 0);
 		if(fd < 0)
 		{
@@ -1698,20 +1735,22 @@ private:
 				auto [crc, size] = romFingerprint(std::string{appPtr->system().contentLocation()});
 				if(hello.magic != HelloPacket{}.magic || hello.crc != crc || hello.size != size)
 				{
-					const char msg[] = "ROM 不一致，无法加入";
-					writeAll(client, msg, sizeof msg);
+					sendHelloReply(client, "ROM 不同，无法连接");
 					::close(client);
-					room.setStatus(std::format("已拒绝 {}（ROM 不一致）", ipBuf));
+					room.setStatus(std::format("已拒绝 {}（ROM 不同）", ipBuf));
 					continue;
 				}
-				const char msg[] = "ROM OK";
-				writeAll(client, msg, sizeof msg);
+				sendHelloReply(client, "ROM OK");
 				room.connFd.store(client);
 				room.setStatus(std::format("2P 已连接（{}）", ipBuf));
 				lanIoLoop(client, room, true, myGen);
 			}
 		}};
-		app().showEmulation(); // 回到游戏继续跑（等待对端加入，握手后自动开始同步）
+		// 等端口输入框关闭后，再由主线程切回游戏（等待对端加入，握手后自动开始同步）
+		app().runOnMainThread([appPtr = &app()](auto)
+		{
+			appPtr->showEmulation();
+		});
 	}
 
 	// ---------- 加入房间 ----------
@@ -1825,8 +1864,8 @@ private:
 				fail("发送握手失败");
 				return;
 			}
-			char reply[32]{};
-			if(!readAll(fd, reply, sizeof "ROM OK", 5000))
+			char reply[helloReplySize]{};
+			if(!readAll(fd, reply, helloReplySize, 5000))
 			{
 				::close(fd);
 				fail("房主无响应");
