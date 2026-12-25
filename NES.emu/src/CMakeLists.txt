@@ -4,6 +4,7 @@ target_sources(nesemu PRIVATE FILE_SET CXX_MODULES
 )
 
 file(GLOB boardSrcs "fceu/boards/*.cpp" "fceu/boards/*.c")
+file(GLOB luaSrcs "lua/*.c")
 
 target_sources(nesemu PRIVATE
 	main/Main.cc
@@ -13,6 +14,9 @@ target_sources(nesemu PRIVATE
 	main/EmuMenuViews.cc
 	main/FceuApi.cc
 	main/Cheats.cc
+	main/LuaSupport.cc
+	fceu/lua-engine.cpp
+	${luaSrcs}
 	fceu/cart.cpp
 	fceu/cheat.cpp
 	fceu/emufile.cpp

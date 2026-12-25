@@ -29,6 +29,8 @@ module;
 #include "LanChat.hh" // initLanChat 为普通符号（定义在 EmuMenuViews.cc）
 #undef PS
 #include "NetSync.hh" // 联机帧同步共享状态（普通符号）
+#include <fceu/fceulua.h>
+#include "LuaSupport.hh"
 
 module system;
 import io;
@@ -373,6 +375,9 @@ void NesSystem::updateVideoPixmap(EmuVideo &video, bool horizontalCrop, int line
 
 void NesSystem::renderVideo(EmuSystemTaskContext taskCtx, EmuVideo &video, uint8 *buf)
 {
+	#ifdef _S9XLUA_H
+	FCEU_LuaGui(buf); // 叠加 FCEUX Lua 脚本的 gui.* 绘制
+	#endif
 	auto img = video.startFrame(taskCtx);
 	auto pix = img.pixmap();
 	PixmapView ppuPix{{{256, 256}, PixelFmtI8}, buf};
@@ -826,6 +831,12 @@ bool NesSystem::shouldFastForward() const
 extern "C++" void FCEUD_SetPalette(uint8 index, uint8 r, uint8 g, uint8 b)
 {
 	using namespace EmuEx;
+	if(index < 256)
+	{
+		fceuPaletteRGB[index][0] = r;
+		fceuPaletteRGB[index][1] = g;
+		fceuPaletteRGB[index][2] = b;
+	}
 	auto &sys = static_cast<NesSystem&>(gSystem());
 	if(sys.pixFmt == PixelFmtRGB565)
 	{

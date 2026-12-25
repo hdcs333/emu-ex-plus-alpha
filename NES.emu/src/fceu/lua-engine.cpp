@@ -6612,6 +6612,13 @@ int FCEU_LoadLuaCode(const char *filename, const char *arg)
 
 		L = lua_open();
 		luaL_openlibs(L);
+		// 沙箱：移除不可控/不确定的标准库，保证联机两端脚本行为一致
+		lua_pushnil(L); lua_setglobal(L, "os");
+		lua_pushnil(L); lua_setglobal(L, "io");
+		lua_pushnil(L); lua_setglobal(L, "package");
+		lua_pushnil(L); lua_setglobal(L, "debug");
+		lua_pushnil(L); lua_setglobal(L, "dofile");
+		lua_pushnil(L); lua_setglobal(L, "loadfile");
 		#if defined( __WIN_DRIVER__) && !defined(NEED_MINGW_HACKS)
 		iuplua_open(L);
 		iupcontrolslua_open(L);

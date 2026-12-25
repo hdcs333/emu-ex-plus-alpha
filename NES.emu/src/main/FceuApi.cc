@@ -23,6 +23,10 @@
 #include <fceu/cart.h>
 #include <fceu/nsf.h>
 #include <fceu/x6502.h>
+#ifdef _S9XLUA_H
+#include <fceu/fceulua.h>
+#endif
+#include "LuaSupport.hh"
 import system;
 import emuex;
 import imagine;
@@ -268,8 +272,9 @@ void RefreshThrottleFPS() {}
 
 void FCEUD_GetPalette(uint8 index, uint8 *r, uint8 *g, uint8 *b)
 {
-	NesSystem::log.warn("called FCEUD_GetPalette()");
-	unreachable();
+	*r = fceuPaletteRGB[index][0];
+	*g = fceuPaletteRGB[index][1];
+	*b = fceuPaletteRGB[index][2];
 }
 
 // for boards/transformer.cpp
