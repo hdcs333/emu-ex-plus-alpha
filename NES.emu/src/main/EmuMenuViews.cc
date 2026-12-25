@@ -16,8 +16,9 @@
 #include <emuframework/viewUtils.hh>
 #include <emuframework/FilePicker.hh>
 #include "LanChat.hh"
-#include <fceu/fceulua.h>
 #include <fceu/driver.h>
+#include <fceu/types.h>
+#include <fceu/fceulua.h>
 #include <fceu/fds.h>
 #include <fceu/sound.h>
 #include <fceu/fceu.h>
