@@ -484,6 +484,14 @@ void nesSyncResetRun(NetSync::Shared &s, uint32_t stateSize)
 		s.snapshots.assign(size_t(NetSync::SNAP_COUNT) * cap, 0);
 	else
 		s.snapshots.clear();
+	// Lua 锁步模式下最初 LUA_INPUT_DELAY 帧双方输入固定为 0（发送方从 f+D 帧开始发）
+	for(uint32_t k = 0; k < NetSync::LUA_INPUT_DELAY && k < NetSync::RING_SIZE; k++)
+	{
+		s.localIn[k] = 0;
+		s.remoteIn[k] = 0;
+		s.remoteHave[k] = 1;
+		s.remoteTag[k] = k;
+	}
 }
 
 // 偶数帧存一次快照（每2帧1份，覆盖 48 帧窗口，开销减半）
@@ -544,6 +552,7 @@ void nesSyncRunFrame(EmuSystemTaskContext taskCtx, NesSystem &sys, EmuVideo *vid
 				s.state = NetSync::HOST_WAIT_ACK;
 				lk.unlock();
 				NetSync::sendCheatsSnapshot(); // 先把当前作弊列表发给客机（在存档前）
+				NetSync::sendLuaSnapshot();    // 再发 Lua 脚本快照
 				bool ok = NetSync::sendPacket(NetSync::PKT_STATE_BEGIN, &total, 4);
 				for(uint32_t off = 0; ok && off < total; off += NetSync::STATE_CHUNK_SIZE)
 				{
@@ -568,7 +577,10 @@ void nesSyncRunFrame(EmuSystemTaskContext taskCtx, NesSystem &sys, EmuVideo *vid
 			case NetSync::HOST_SEND_GO:
 			{
 				nesSyncResetRun(s, (uint32_t)sys.saveStateSize);
+				bool luaAct = s.luaActive;
+				std::vector<uint8_t> luaSrc = s.luaSource;
 				lk.unlock();
+				NetSync::loadLuaScript(luaAct, luaSrc); // 帧 0 前重载脚本，保证两端 Lua 状态一致
 				NetSync::sendPacket(NetSync::PKT_GO, nullptr, 0);
 				lk.lock();
 				if(s.state == NetSync::HOST_SEND_GO)
@@ -594,6 +606,13 @@ void nesSyncRunFrame(EmuSystemTaskContext taskCtx, NesSystem &sys, EmuVideo *vid
 					s.pendingCheats.clear();
 					s.pendingCheatsReady = false;
 				}
+				std::vector<uint8_t> luaPayload;
+				if(s.pendingLuaReady)
+				{
+					luaPayload = std::move(s.pendingLua);
+					s.pendingLua.clear();
+					s.pendingLuaReady = false;
+				}
 				bool ok = false;
 				lk.unlock();
 				try { ok = nesLoadStateFromBuf(data.data(), (uint32_t)data.size()); } catch(...) { ok = false; }
@@ -605,6 +624,8 @@ void nesSyncRunFrame(EmuSystemTaskContext taskCtx, NesSystem &sys, EmuVideo *vid
 					lk.unlock();
 					if(!cheatsPayload.empty())
 						NetSync::applyCheatsPayload(cheatsPayload); // 模拟线程帧边界应用主机的作弊列表
+					if(!luaPayload.empty())
+						NetSync::applyLuaPayload(luaPayload); // 应用主机 Lua 脚本
 					NetSync::sendPacket(NetSync::PKT_STATE_ACK, nullptr, 0);
 					lk.lock();
 				}
@@ -633,8 +654,10 @@ void nesSyncRunFrame(EmuSystemTaskContext taskCtx, NesSystem &sys, EmuVideo *vid
 
 		// ===================== RUNNING：处理一帧 =====================
 		uint32_t f = s.curFrame;
+		const bool luaLockstep = s.luaActive;
 
-		// 1) 回滚：重放期间释放主锁，避免阻塞网络线程
+		// 1) 回滚：重放期间释放主锁，避免阻塞网络线程（Lua 脚本运行时走锁步模式，不做回滚）
+		if(!luaLockstep)
 		while(s.needRollback)
 		{
 			uint32_t R = s.rollbackFrame;
@@ -772,26 +795,65 @@ void nesSyncRunFrame(EmuSystemTaskContext taskCtx, NesSystem &sys, EmuVideo *vid
 			continue;
 		}
 
-		// 4) 采样本地输入（立即生效：本帧直接用）
-		uint8_t local = nesLocalInputByte(sys);
+		// 4) 采样本地输入
+		uint8_t sampled = nesLocalInputByte(sys);
 		auto idx = f % NetSync::RING_SIZE;
-		s.localIn[idx] = local;
-		// 5) 对端输入：真实已到直接用，否则预测（保持上一次收到的输入）
-		uint8_t remote = (s.remoteHave[idx] && s.remoteTag[idx] == f) ? s.remoteIn[idx] : s.lastRemoteInput;
-		s.remoteUsed[idx] = remote;
-		// 6) 保存当前帧开始前的快照（偶数帧才存）
-		nesSaveSnapshot(s, f);
-		// 7) 组合 padData 交给 fceu
-		sys.padData = nesCombinePad(s, local, remote);
-		// 8) 每 2 帧发送一次本地输入：奇数帧时打包 [f-1, f]
+		uint8_t local, remote;
 		bool sendBatch = (f & 1) == 1;
 		uint8_t batch[6]{};
-		if(sendBatch)
+		if(luaLockstep)
 		{
-			uint32_t base = f - 1;
-			std::memcpy(batch, &base, 4);
-			batch[4] = s.localIn[(f - 1) % NetSync::RING_SIZE];
-			batch[5] = local;
+			// Lua 锁步模式：本地输入延迟 LUA_INPUT_DELAY 帧应用；对端输入未到则等待
+			constexpr uint32_t D = NetSync::LUA_INPUT_DELAY;
+			s.localIn[(f + D) % NetSync::RING_SIZE] = sampled;
+			if(!(s.remoteHave[idx] && s.remoteTag[idx] == f))
+			{
+				auto pred = [&]
+				{
+					auto i2 = f % NetSync::RING_SIZE;
+					return (s.remoteHave[i2] && s.remoteTag[i2] == f) || s.state != NetSync::RUNNING;
+				};
+				s.cv.wait_for(lk, std::chrono::milliseconds(3000), pred);
+				if(s.state != NetSync::RUNNING)
+					continue;
+				if(!(s.remoteHave[idx] && s.remoteTag[idx] == f))
+				{
+					stopSync();
+					continue;
+				}
+			}
+			local = s.localIn[idx]; // 帧 f 的本地输入（在 f-D 时采样；最初 D 帧为 0）
+			remote = s.remoteIn[idx];
+			s.remoteUsed[idx] = remote;
+			nesSaveSnapshot(s, f);
+			sys.padData = nesCombinePad(s, local, remote);
+			if(sendBatch)
+			{
+				uint32_t base = (f - 1) + D;
+				std::memcpy(batch, &base, 4);
+				batch[4] = s.localIn[(f - 1 + D) % NetSync::RING_SIZE];
+				batch[5] = s.localIn[(f + D) % NetSync::RING_SIZE];
+			}
+		}
+		else
+		{
+			local = sampled;
+			s.localIn[idx] = local;
+			// 5) 对端输入：真实已到直接用，否则预测（保持上一次收到的输入）
+			remote = (s.remoteHave[idx] && s.remoteTag[idx] == f) ? s.remoteIn[idx] : s.lastRemoteInput;
+			s.remoteUsed[idx] = remote;
+			// 6) 保存当前帧开始前的快照（偶数帧才存）
+			nesSaveSnapshot(s, f);
+			// 7) 组合 padData 交给 fceu
+			sys.padData = nesCombinePad(s, local, remote);
+			// 8) 每 2 帧发送一次本地输入：奇数帧时打包 [f-1, f]
+			if(sendBatch)
+			{
+				uint32_t base = f - 1;
+				std::memcpy(batch, &base, 4);
+				batch[4] = s.localIn[(f - 1) % NetSync::RING_SIZE];
+				batch[5] = local;
+			}
 		}
 		s.curFrame = f + 1;
 		lk.unlock();

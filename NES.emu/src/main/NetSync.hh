@@ -41,6 +41,8 @@ constexpr uint8_t PKT_GO          = 0x23; // 房主→客机：空
 constexpr uint8_t PKT_CHEATS      = 0x24; // 房主→客机：作弊列表快照（重同步前发送）
 constexpr uint8_t PKT_SYNC_CHK    = 0x25; // 房主→客机：[frame u32][crc32 u32] 周期状态校验
 constexpr uint8_t PKT_SYNC_REQ    = 0x26; // 客机→房主：[frame u32] 校验不一致请求重同步
+constexpr uint8_t PKT_LUA        = 0x27; // 房主→客机：[active u8][nameLen u16][name][srcLen u32][source]
+constexpr uint32_t LUA_INPUT_DELAY = 4;  // Lua 脚本运行时输入延迟帧数（锁步模式，不预测/不回滚）
 
 constexpr uint32_t RING_SIZE = 128;       // 输入历史环（帧号取模）
 constexpr uint32_t SNAP_COUNT = 24;       // 偶数帧快照槽数（每2帧存1个，覆盖 48 帧回滚窗口）
@@ -73,6 +75,11 @@ struct Shared
 	bool stateReady{};
 	std::vector<uint8_t> pendingCheats; // 客机：收到房主的作弊列表，等帧边界应用
 	bool pendingCheatsReady{};
+	bool luaActive{};                 // 当前有 Lua 脚本
+	std::string luaName;
+	std::vector<uint8_t> luaSource;
+	std::vector<uint8_t> pendingLua;  // 客机：收到房主的 Lua 脚本，等帧边界应用
+	bool pendingLuaReady{};
 
 	// 周期状态校验 / 最终帧追踪
 	uint32_t finalizedUpTo{};   // [0, finalizedUpTo) 帧的真实输入全部到齐，状态已最终确定
@@ -100,5 +107,9 @@ void hostCheatsChanged();   // 房主作弊变更：触发重同步
 void sendCheatsSnapshot();  // 房主：发送当前作弊列表（HOST_SEND_STATE 内调用）
 void applyCheatsPayload(const std::vector<uint8_t> &data); // 客机：应用房主作弊列表（模拟线程）
 void abortConnection(); // 同步失败/超时：关闭当前连接（常驻状态由 EmuMenuViews.cc 维护）
+void sendLuaSnapshot(); // 房主：发作弊后发 Lua 脚本快照（HOST_SEND_STATE 内调用）
+void applyLuaPayload(const std::vector<uint8_t> &data); // 客机：应用房主 Lua 脚本（模拟线程）
+bool loadLuaScript(bool active, const std::vector<uint8_t> &source); // 停止并重载脚本（模拟线程/挂起时调用）
+void clearLuaScriptState(); // 关闭/切换游戏时清空脚本状态
 
 }

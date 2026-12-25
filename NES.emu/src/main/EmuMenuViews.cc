@@ -14,7 +14,9 @@
 	along with NES.emu.  If not, see <http://www.gnu.org/licenses/> */
 
 #include <emuframework/viewUtils.hh>
+#include <emuframework/FilePicker.hh>
 #include "LanChat.hh"
+#include <fceu/fceulua.h>
 #include <fceu/driver.h>
 #include <fceu/fds.h>
 #include <fceu/sound.h>
@@ -1204,6 +1206,7 @@ static void shutdownLanRoomImpl(EmuApp &app)
 	if(room.worker.joinable())
 		room.worker.detach();          // 不 join：握手 readAll 最长 5 秒，避免卡住 UI
 	NetSync::shared.netplayMode.store(false);
+	NetSync::clearLuaScriptState();
 	NetSync::onDisconnected();
 	room.setStatus("");
 	room.setClientStatus("");
@@ -1279,6 +1282,8 @@ void onConnected(bool isHost)
 	shared.stateReady = false;
 	shared.pendingCheats.clear();
 	shared.pendingCheatsReady = false;
+	shared.pendingLua.clear();
+	shared.pendingLuaReady = false;
 	shared.finalizedUpTo = 0;
 	shared.lastChkSentFrame = 0;
 	shared.chkCount = 0;
@@ -1297,6 +1302,8 @@ void onDisconnected()
 	shared.stateData.clear();
 	shared.pendingCheats.clear();
 	shared.pendingCheatsReady = false;
+	shared.pendingLua.clear();
+	shared.pendingLuaReady = false;
 	if(!shared.isHost)
 		shared.netplayMode.store(false);
 	gApp().netplayActive = false;
@@ -1307,7 +1314,14 @@ void onDisconnected()
 void onPacket(uint8_t type, const std::string &payload)
 {
 	std::lock_guard lk(shared.mtx);
-	if(type == PKT_INPUT_BATCH)
+	if(type == PKT_LUA)
+	{
+		if(payload.empty())
+			return;
+		shared.pendingLua.assign(payload.begin(), payload.end());
+		shared.pendingLuaReady = true;
+	}
+	else if(type == PKT_INPUT_BATCH)
 	{
 		if(payload.size() != 6 || shared.state != RUNNING)
 			return;
@@ -1324,7 +1338,7 @@ void onPacket(uint8_t type, const std::string &payload)
 			if(k < shared.curFrame)
 			{
 				uint8_t used = shared.remoteUsed[idx];
-				if(in != used)
+				if(in != used && !shared.luaActive)
 				{
 					uint32_t dist = shared.curFrame - k;
 					if(dist < SNAP_COUNT * 2)
@@ -1454,6 +1468,110 @@ void requestHostResync()
 void hostCheatsChanged()
 {
 	requestHostResync();
+}
+
+static void appendU16(std::vector<uint8_t> &v, uint16_t x);
+static void appendU32(std::vector<uint8_t> &v, uint32_t x);
+
+// 停止并重载 Lua 脚本（写临时文件后由 FCEUX 引擎加载；须在模拟线程或已挂起模拟线程时调用）
+bool loadLuaScript(bool active, const std::vector<uint8_t> &source)
+{
+	FCEU_LuaStop();
+	if(!active || source.empty())
+		return true;
+	try
+	{
+		auto ctx = gApp().appContext();
+		auto dir = ctx.supportPath();
+		if(!FS::exists(dir))
+			FS::create_directory(dir);
+		auto path = FS::pathString(dir, "nes-lua-current.lua");
+		std::string pathStr{path};
+		std::ofstream f{pathStr, std::ios::binary | std::ios::trunc};
+		if(!f)
+			return false;
+		f.write(reinterpret_cast<const char*>(source.data()), (std::streamsize)source.size());
+		f.close();
+		return FCEU_LoadLuaCode(pathStr.c_str()) != 0;
+	}
+	catch(...)
+	{
+		return false;
+	}
+}
+
+void sendLuaSnapshot()
+{
+	bool active = false;
+	std::string name;
+	std::vector<uint8_t> src;
+	{
+		std::lock_guard lk(shared.mtx);
+		active = shared.luaActive;
+		name = shared.luaName;
+		src = shared.luaSource;
+	}
+	if(src.size() > 60000)
+		src.resize(60000);
+	std::vector<uint8_t> out;
+	out.push_back(active ? 1 : 0);
+	appendU16(out, (uint16_t)name.size());
+	out.insert(out.end(), name.begin(), name.end());
+	appendU32(out, (uint32_t)src.size());
+	out.insert(out.end(), src.begin(), src.end());
+	if(out.size() <= 0xFFFF)
+		sendPacket(PKT_LUA, out.data(), out.size());
+}
+
+void clearLuaScriptState()
+{
+	std::lock_guard lk(shared.mtx);
+	shared.luaActive = false;
+	shared.luaName.clear();
+	shared.luaSource.clear();
+	shared.pendingLua.clear();
+	shared.pendingLuaReady = false;
+}
+
+void applyLuaPayload(const std::vector<uint8_t> &data)
+{
+	size_t pos = 0;
+	auto need = [&](size_t n){ return pos + n <= data.size(); };
+	auto readU16 = [&](uint16_t &v) -> bool
+	{
+		if(!need(2))
+			return false;
+		v = (uint16_t)data[pos] | ((uint16_t)data[pos + 1] << 8);
+		pos += 2;
+		return true;
+	};
+	auto readU32 = [&](uint32_t &v) -> bool
+	{
+		if(!need(4))
+			return false;
+		v = 0;
+		for(int i = 0; i < 4; i++)
+			v |= (uint32_t)data[pos + i] << (8 * i);
+		pos += 4;
+		return true;
+	};
+	if(!need(1))
+		return;
+	bool active = data[pos++] != 0;
+	uint16_t nameLen = 0;
+	if(!readU16(nameLen) || !need(nameLen))
+		return;
+	std::string name(reinterpret_cast<const char*>(data.data() + pos), nameLen);
+	pos += nameLen;
+	uint32_t srcLen = 0;
+	if(!readU32(srcLen) || !need(srcLen))
+		return;
+	std::vector<uint8_t> src(data.begin() + pos, data.begin() + pos + srcLen);
+	loadLuaScript(active, src);
+	std::lock_guard lk(shared.mtx);
+	shared.luaActive = active;
+	shared.luaName = active ? name : std::string{};
+	shared.luaSource = active ? std::move(src) : std::vector<uint8_t>{};
 }
 
 static void appendU16(std::vector<uint8_t> &v, uint16_t x)
@@ -1603,6 +1721,142 @@ void loadLRActionSetting(ApplicationContext ctx, NesSystem &sys)
 }
 
 // =======================================================
+class LuaScriptView : public TableView, public MainAppHelper
+{
+	TextMenuItem select, reload, stop;
+	std::array<MenuItem*, 3> menuItem{&select, &reload, &stop};
+
+	static bool isLuaFile(std::string_view name)
+	{
+		if(name.size() < 4)
+			return false;
+		auto ext = name.substr(name.size() - 4);
+		return ext[0] == '.' && (ext[1] == 'l' || ext[1] == 'L')
+			&& (ext[2] == 'u' || ext[2] == 'U') && (ext[3] == 'a' || ext[3] == 'A');
+	}
+
+public:
+	LuaScriptView(ViewAttachParams attach):
+		TableView{"Lua 脚本", attach, menuItem},
+		select{"选择脚本文件…", attach, [this](const Input::Event &e){ pickFile(e); }},
+		reload{"重新加载脚本", attach, [this](const Input::Event &e){ reloadScript(); }},
+		stop{"停止脚本", attach, [this](const Input::Event &e){ stopScript(); }}
+	{
+		refresh();
+	}
+
+	void onShow() override
+	{
+		TableView::onShow();
+		refresh();
+	}
+
+	void refresh()
+	{
+		bool has = false;
+		{
+			std::lock_guard lk(NetSync::shared.mtx);
+			has = NetSync::shared.luaActive;
+		}
+		reload.setActive(has);
+		stop.setActive(has);
+	}
+
+	void pickFile(const Input::Event &e)
+	{
+		auto picker = std::make_unique<FilePicker>(attachParams(), FSPicker::Mode::FILE,
+			NameFilterFunc{&isLuaFile}, e, false);
+		picker->setPath(app().contentSearchPath);
+		picker->setOnSelectPath([this](FSPicker &, CStringView path, std::string_view, const Input::Event &)
+		{
+			loadScriptFile(std::string{path.data(), path.size()});
+		});
+		pushAndShow(std::move(picker), e);
+	}
+
+	void loadScriptFile(std::string path)
+	{
+		std::ifstream f{path, std::ios::binary};
+		if(!f)
+		{
+			app().postMessage(3, true, "无法读取脚本文件");
+			return;
+		}
+		f.seekg(0, std::ios::end);
+		auto size = f.tellg();
+		if(size <= 0 || size > 58000)
+		{
+			app().postMessage(3, true, size > 58000 ? "脚本文件过大（上限 58KB）" : "脚本文件为空");
+			return;
+		}
+		f.seekg(0, std::ios::beg);
+		std::vector<uint8_t> data((size_t)size);
+		if(!f.read(reinterpret_cast<char*>(data.data()), size))
+		{
+			app().postMessage(3, true, "无法读取脚本文件");
+			return;
+		}
+		auto slash = path.find_last_of('/');
+		std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
+		applyNewScript(true, std::move(data), name);
+	}
+
+	void reloadScript()
+	{
+		bool active = false;
+		std::string name;
+		std::vector<uint8_t> data;
+		{
+			std::lock_guard lk(NetSync::shared.mtx);
+			active = NetSync::shared.luaActive;
+			name = NetSync::shared.luaName;
+			data = NetSync::shared.luaSource;
+		}
+		if(!active || data.empty())
+		{
+			app().postMessage(3, true, "当前没有 Lua 脚本");
+			return;
+		}
+		applyNewScript(true, std::move(data), name);
+	}
+
+	void stopScript()
+	{
+		applyNewScript(false, {}, {});
+	}
+
+	void applyNewScript(bool active, std::vector<uint8_t> data, std::string name)
+	{
+		auto &shared = NetSync::shared;
+		bool inSync = false;
+		{
+			std::lock_guard lk(shared.mtx);
+			shared.luaActive = active;
+			shared.luaSource = data;
+			shared.luaName = name;
+			if(shared.connected && shared.isHost && shared.state != NetSync::NONE)
+			{
+				shared.state = NetSync::HOST_SEND_STATE;
+				shared.needRollback = false;
+				shared.cv.notify_all();
+				inSync = true;
+			}
+		}
+		if(!inSync)
+		{
+			bool ok = true;
+			{
+				auto suspendCtx = app().suspendEmulationThread();
+				ok = NetSync::loadLuaScript(active, data);
+			}
+			if(active)
+				app().postMessage(3, ok ? std::format("已加载脚本：{}", name) : "脚本加载失败，请检查语法");
+			else
+				app().postMessage(2, false, "脚本已停止");
+		}
+		refresh();
+	}
+};
 class CustomSystemActionsView : public SystemActionsView
 {
 private:
@@ -1664,6 +1918,12 @@ private:
 	{
 		"加入房间", attachParams(),
 		[this](Input::Event e) { promptJoinRoom(e); }
+	};
+
+	TextMenuItem luaScript
+	{
+		"Lua 脚本", attachParams(),
+		[this](Input::Event e) { pushAndShow(makeView<LuaScriptView>(), e); }
 	};
 
 	// ---------- 房主：对局域网开放 ----------
@@ -1908,6 +2168,7 @@ public:
 		item.emplace_back(&resetSessionOptions);
 		item.emplace_back(&hostOnLan);
 		item.emplace_back(&joinRoom);
+		item.emplace_back(&luaScript);
 		item.emplace_back(&close);
 	}
 
@@ -1931,6 +2192,16 @@ public:
 		hostOnLan.compile(hostStatus.empty() ? std::string{"创建局域网房间"} : std::format("创建局域网房间（{}）", hostStatus));
 		auto clientStatus = lanRoom().getClientStatus();
 		joinRoom.compile(clientStatus.empty() ? std::string{"加入房间"} : std::format("加入房间（{}）", clientStatus));
+		bool netLock = app().netplayActive;
+		luaScript.setActive(!netLock || app().netplayHost);
+		bool luaAct = false;
+		std::string luaName;
+		{
+			std::lock_guard lk(NetSync::shared.mtx);
+			luaAct = NetSync::shared.luaActive;
+			luaName = NetSync::shared.luaName;
+		}
+		luaScript.compile(luaAct ? std::format("Lua 脚本（{}）", luaName) : std::string{"Lua 脚本"});
 	}
 };
 class CustomSystemOptionView : public SystemOptionView, public MainAppHelper
