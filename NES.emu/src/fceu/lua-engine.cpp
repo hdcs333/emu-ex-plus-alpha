@@ -38,6 +38,9 @@
 #include "fceulua.h"
 
 extern char FileBase[];
+#ifndef __WIN_DRIVER__
+extern void fceuWrapperRequestAppExit(void);
+#endif
 
 #ifdef __WIN_DRIVER__
 #include "drivers/win/common.h"
@@ -738,7 +741,7 @@ static int emu_addgamegenie(lua_State *L) {
 	const char *msg = luaL_checkstring(L,1);
 
 	// Add a Game Genie code if it hasn't already been added
-	int GGaddr, GGcomp, GGval;
+	uint16 GGaddr; uint8 GGval; int GGcomp;
 	int i=0;
 
 	uint32 Caddr;
@@ -780,7 +783,7 @@ static int emu_delgamegenie(lua_State *L) {
 	const char *msg = luaL_checkstring(L,1);
 
 	// Remove a Game Genie code. Very restrictive about deleted code.
-	int GGaddr, GGcomp, GGval;
+	uint16 GGaddr; uint8 GGval; int GGcomp;
 	uint32 i=0;
 
 	std::string Cname;

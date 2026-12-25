@@ -1,4 +1,5 @@
 #include <string>
+#include <fceu/types.h>
 #include <fceu/debug.h>
 #include <fceu/video.h>
 #include "LuaSupport.hh"
@@ -14,5 +15,6 @@ void ResetInstructionsCounter() {}
 // 256-entry RGB palette for FCEUD_GetPalette (filled from FCEUD_SetPalette in Main.cc)
 unsigned char fceuPaletteRGB[256][3];
 
+void fceuWrapperRequestAppExit(void) {}
 void FCEUI_SaveSnapshotAs() {}
 void FCEUI_SetSnapshotAsName(std::string) {}
