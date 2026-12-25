@@ -1772,7 +1772,7 @@ public:
 		{
 			loadScriptFile(std::string{path.data(), path.size()});
 		});
-		pushAndShow(std::move(picker), e);
+		pushAndShow(std::move(picker), e, false); // FSPicker 自带路径标题栏，不需要额外 Nav 标题栏
 	}
 
 	void loadScriptFile(std::string path)
