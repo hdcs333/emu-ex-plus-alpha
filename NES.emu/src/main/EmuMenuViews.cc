@@ -971,7 +971,32 @@ static std::string roomAddressStr(uint16_t port)
 	return str;
 }
 
-// ROM 指纹：CRC32 + 文件大小
+// 通过框架 IO 读取 ROM 内容（同时支持普通文件路径和 content URI）
+static bool readRomData(ApplicationContext ctx, const std::string &uri, std::vector<uint8_t> &out, uint32_t &crc, uint64_t &size)
+{
+	out.clear();
+	crc = 0;
+	size = 0;
+	try
+	{
+		auto file = ctx.openFileUri(uri, {.accessHint = IOAccessHint::All});
+		if(!file)
+			return false;
+		auto span = file.buffer(IOBufferMode::Release);
+		if(span.size() == 0 || span.size() > 64u * 1024 * 1024)
+			return false;
+		crc = CalcCRC32(0, span.data(), (uint32_t)span.size());
+		size = span.size();
+		out.assign(span.begin(), span.end());
+		return true;
+	}
+	catch(...)
+	{
+		return false;
+	}
+}
+
+// ROM 指纹：CRC32 + 文件大小（仅用于本地普通路径）
 static std::pair<uint32_t, uint64_t> romFingerprint(const std::string &path)
 {
 	std::ifstream file{path, std::ios::binary};
@@ -2009,16 +2034,17 @@ private:
 					::close(client);
 					continue;
 				}
-				auto [crc, size] = romFingerprint(std::string{appPtr->system().contentLocation()});
+				std::vector<uint8_t> romData;
+				uint32_t crc = 0;
+				uint64_t size = 0;
+				bool romReadOk = readRomData(appPtr->appContext(), std::string{appPtr->system().contentLocation()}, romData, crc, size);
 				// crc=0,size=0 表示客机请求下载房主的 ROM
 				bool romRequest = (hello.magic == HelloPacket{}.magic && hello.crc == 0 && hello.size == 0);
 				if(romRequest)
 				{
-					std::string loc{appPtr->system().contentLocation()};
-					std::ifstream romFile{loc, std::ios::binary};
-					if(!romFile || !size || size > 0xFFFFFFFFull)
+					if(!romReadOk || !size || size > 0xFFFFFFFFull)
 					{
-						sendHelloReply(client, "房主无法读取 ROM 文件");
+						sendHelloReply(client, std::format("房主无法读取 ROM 文件（{}）", std::string{appPtr->system().contentLocation()}));
 						::close(client);
 						room.setStatus(std::format("已拒绝 {}（无法读取 ROM）", ipBuf));
 						continue;
@@ -2032,22 +2058,8 @@ private:
 					hdr.nameLen = nameLen;
 					std::memcpy(hdr.name, fileName.data(), nameLen);
 					bool sendOk = writeAll(client, &hdr, sizeof hdr);
-					std::array<char, 64 * 1024> buf{};
-					uint64_t sent = 0;
-					while(sendOk && sent < size)
-					{
-						romFile.read(buf.data(), buf.size());
-						auto n = (std::streamsize)romFile.gcount();
-						if(n <= 0)
-						{
-							sendOk = false;
-							break;
-						}
-						sendOk = writeAll(client, buf.data(), (size_t)n);
-						sent += (uint64_t)n;
-						if(room.gen.load() != myGen)
-							sendOk = false;
-					}
+					if(sendOk)
+						sendOk = writeAll(client, romData.data(), romData.size());
 					if(!sendOk)
 					{
 						::close(client);
@@ -2072,6 +2084,13 @@ private:
 					room.connFd.store(client);
 					room.setStatus(std::format("2P 已连接（{}）", ipBuf));
 					lanIoLoop(client, room, true, myGen);
+					continue;
+				}
+				if(!romReadOk)
+				{
+					sendHelloReply(client, "房主无法读取 ROM 文件");
+					::close(client);
+					room.setStatus(std::format("已拒绝 {}（无法读取 ROM）", ipBuf));
 					continue;
 				}
 				if(hello.magic != HelloPacket{}.magic || hello.crc != crc || hello.size != size)
@@ -2650,11 +2669,10 @@ static void lanConnectToRoom(EmuApp &app, std::string ip, uint16_t port)
 			fail("加载 ROM 超时");
 			return;
 		}
-		// 4) 加载完成后用下载文件指纹确认握手
-		auto [myCrc, mySize] = romFingerprint(savePath);
+		// 4) 加载完成后用下载数据指纹确认握手
 		HelloPacket hello{};
-		hello.crc = myCrc;
-		hello.size = mySize;
+		hello.crc = calcCrc;
+		hello.size = got;
 		if(!writeAll(fd, &hello, sizeof hello))
 		{
 			::close(fd);
