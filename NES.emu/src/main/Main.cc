@@ -126,8 +126,9 @@ WallClockTimePoint NesSystem::backupMemoryLastWriteTime(const EmuApp &app) const
 
 void NesSystem::closeSystem()
 {
-	// 关闭游戏：关掉联机房间，恢复 pause 相关默认值
-	shutdownLanRoom(EmuApp::get(appContext()));
+	// 关闭游戏：关掉联机房间，恢复 pause 相关默认值（加入房间下载 ROM 时保留连接）
+	if(!NetSync::keepLanOnLoad())
+		shutdownLanRoom(EmuApp::get(appContext()));
 	FCEUI_CloseGame();
 	fdsIsAccessing = false;
 }
@@ -329,7 +330,8 @@ void NesSystem::loadContent(IO &io, EmuSystemCreateParams, OnLoadProgressDelegat
 	FCEUSS_SaveMS(&stateMemFile, 0);
 	saveStateSize = stateMemFile.get_vec()->size();
 	// 打开（切换）游戏：关掉上一个联机房间，恢复 Pause if Unfocused = on
-	shutdownLanRoom(EmuApp::get(appContext()));
+	if(!NetSync::keepLanOnLoad())
+		shutdownLanRoom(EmuApp::get(appContext()));
 	// 注册聊天按钮回调（此时主窗口/ViewController 已就绪；NesApp 构造时窗口还不存在会崩）
 	initLanChat(EmuApp::get(appContext()));
 }

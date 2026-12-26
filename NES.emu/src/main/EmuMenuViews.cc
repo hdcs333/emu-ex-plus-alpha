@@ -809,6 +809,18 @@ static void sendHelloReply(int fd, std::string_view msg)
 	writeAll(fd, buf, helloReplySize);
 }
 
+// 加入房间时房主向客机传输 ROM 文件的头部（固定 160 字节，与 helloReplySize 相同）
+struct RomTransferHeader
+{
+	char magic[8]; // "NESROM01"
+	uint32_t crc;
+	uint32_t size;
+	uint16_t nameLen;
+	uint16_t reserved;
+	char name[140];
+};
+static_assert(sizeof(RomTransferHeader) == helloReplySize);
+
 struct LanRoom
 {
 	std::atomic<bool> hosting{};
@@ -817,6 +829,11 @@ struct LanRoom
 	std::atomic<int> connFd{-1};
 	std::atomic<int> latencyMs{-1};
 	std::atomic<uint32_t> gen{0}; // 会话代号：旧连接/旧线程的延迟回调不干扰新会话
+	std::atomic<bool> joiningRoom{false}; // 正在加入房间（下载/加载 ROM），加载时不要关闭连接
+	std::string pendingRomPath;
+	std::string pendingRomName;
+	std::atomic<bool> romLoadDone{false};
+	std::atomic<uint32_t> romLoadGen{0};
 	uint16_t port{};
 	std::mutex mtx;
 	std::string status;
@@ -1524,6 +1541,11 @@ void sendLuaSnapshot()
 		sendPacket(PKT_LUA, out.data(), out.size());
 }
 
+bool keepLanOnLoad()
+{
+	return lanRoom().joiningRoom.load();
+}
+
 void clearLuaScriptState()
 {
 	std::lock_guard lk(shared.mtx);
@@ -1915,12 +1937,6 @@ private:
 			});
 	}
 
-	TextMenuItem joinRoom
-	{
-		"加入房间", attachParams(),
-		[this](Input::Event e) { promptJoinRoom(e); }
-	};
-
 	TextMenuItem luaScript
 	{
 		"Lua 脚本", attachParams(),
@@ -1994,6 +2010,70 @@ private:
 					continue;
 				}
 				auto [crc, size] = romFingerprint(std::string{appPtr->system().contentLocation()});
+				// crc=0,size=0 表示客机请求下载房主的 ROM
+				bool romRequest = (hello.magic == HelloPacket{}.magic && hello.crc == 0 && hello.size == 0);
+				if(romRequest)
+				{
+					std::string loc{appPtr->system().contentLocation()};
+					std::ifstream romFile{loc, std::ios::binary};
+					if(!romFile || !size || size > 0xFFFFFFFFull)
+					{
+						sendHelloReply(client, "房主无法读取 ROM 文件");
+						::close(client);
+						room.setStatus(std::format("已拒绝 {}（无法读取 ROM）", ipBuf));
+						continue;
+					}
+					std::string fileName{appPtr->system().contentFileName()};
+					RomTransferHeader hdr{};
+					std::memcpy(hdr.magic, "NESROM01", 8);
+					hdr.crc = crc;
+					hdr.size = (uint32_t)size;
+					uint16_t nameLen = (uint16_t)std::min<size_t>(fileName.size(), sizeof hdr.name);
+					hdr.nameLen = nameLen;
+					std::memcpy(hdr.name, fileName.data(), nameLen);
+					bool sendOk = writeAll(client, &hdr, sizeof hdr);
+					std::array<char, 64 * 1024> buf{};
+					uint64_t sent = 0;
+					while(sendOk && sent < size)
+					{
+						romFile.read(buf.data(), buf.size());
+						auto n = (std::streamsize)romFile.gcount();
+						if(n <= 0)
+						{
+							sendOk = false;
+							break;
+						}
+						sendOk = writeAll(client, buf.data(), (size_t)n);
+						sent += (uint64_t)n;
+						if(room.gen.load() != myGen)
+							sendOk = false;
+					}
+					if(!sendOk)
+					{
+						::close(client);
+						continue;
+					}
+					// 等客机加载完下载的 ROM 后发来指纹确认
+					HelloPacket confirm{};
+					if(!readAll(client, &confirm, sizeof confirm, 30000))
+					{
+						::close(client);
+						room.setStatus("客机未确认 ROM");
+						continue;
+					}
+					if(confirm.magic != HelloPacket{}.magic || confirm.crc != crc || confirm.size != size)
+					{
+						sendHelloReply(client, std::format("ROM 不同，无法连接\n房主 {:08X}/{} 对方 {:08X}/{}", crc, (unsigned long long)size, (unsigned long long)confirm.crc, (unsigned long long)confirm.size));
+						::close(client);
+						room.setStatus(std::format("已拒绝 {}（ROM 不同）", ipBuf));
+						continue;
+					}
+					sendHelloReply(client, "ROM OK");
+					room.connFd.store(client);
+					room.setStatus(std::format("2P 已连接（{}）", ipBuf));
+					lanIoLoop(client, room, true, myGen);
+					continue;
+				}
 				if(hello.magic != HelloPacket{}.magic || hello.crc != crc || hello.size != size)
 				{
 					sendHelloReply(client, std::format("ROM 不同，无法连接\n房主 {:08X}/{} 对方 {:08X}/{}", crc, (unsigned long long)size, (unsigned long long)hello.crc, (unsigned long long)hello.size));
@@ -2012,147 +2092,6 @@ private:
 		{
 			appPtr->showEmulation();
 		});
-	}
-
-	// ---------- 加入房间 ----------
-	void promptJoinRoom(Input::Event e)
-	{
-		pushAndShowNewCollectValueInputView<const char*>(attachParams(), e, "服务器 IP:端口", "192.168.1.2:7777",
-			[this](CollectTextInputView &, auto text)
-			{
-				std::string_view str{text};
-				auto colon = str.rfind(':');
-				if(colon == std::string_view::npos)
-				{
-					app().postMessage("格式为 IP:端口，例如 192.168.1.2:7777");
-					return false;
-				}
-				auto ipStr = std::string{str.substr(0, colon)};
-				auto portStr = std::string{str.substr(colon + 1)};
-				int port = std::atoi(portStr.c_str());
-				if(port <= 0 || port > 65535)
-				{
-					app().postMessage("端口无效");
-					return false;
-				}
-				connectToLanRoom(ipStr, (uint16_t)port);
-				// 等文本输入弹窗关闭后，再由主线程切回游戏（避免在弹窗回调里直接切视图）
-				app().runOnMainThread([appPtr = &app()](auto)
-				{
-					appPtr->showEmulation();
-				});
-				return true;
-			});
-	}
-
-	void connectToLanRoom(std::string ip, uint16_t port)
-	{
-		auto &room = lanRoom();
-		app().pauseUnfocused = false; // 进入多人游戏：不因失焦暂停
-		app().pauseForViews = false;  // 联机期间打开界面也不暂停
-		NetSync::shared.netplayMode.store(true);
-		room.setClientStatus(std::format("正在连接 {}:{}", ip, port));
-		app().postMessage(4, false, std::format("正在连接 {}:{}", ip, port));
-		if(room.worker.joinable())
-			room.worker.detach();
-		uint32_t myGen = ++room.gen;
-		room.worker = std::thread{[appPtr = &app(), ip, port, myGen]()
-		{
-			auto &room = lanRoom();
-			auto fail = [&](std::string msg)
-			{
-				room.setClientStatus(std::move(msg));
-				if(room.gen.load() == myGen)
-					NetSync::shared.netplayMode.store(false);
-				appPtr->runOnMainThread([appPtr = appPtr](auto)
-				{
-					auto msg2 = lanRoom().getClientStatus();
-					if(!msg2.empty())
-						appPtr->postMessage(8, true, msg2);
-				});
-			};
-			int fd = socket(AF_INET, SOCK_STREAM, 0);
-			if(fd < 0)
-			{
-				fail(std::format("socket() 失败（errno {}）", errno));
-				return;
-			}
-			sockaddr_in addr{};
-			addr.sin_family = AF_INET;
-			addr.sin_port = htons(port);
-			if(inet_pton(AF_INET, ip.c_str(), &addr.sin_addr) != 1)
-			{
-				::close(fd);
-				fail("IP 地址无效");
-				return;
-			}
-			auto flags = fcntl(fd, F_GETFL, 0);
-			fcntl(fd, F_SETFL, flags | O_NONBLOCK);
-			int rc = connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr);
-			if(rc < 0 && errno == EINPROGRESS)
-			{
-				pollfd pfd{fd, POLLOUT, 0};
-				if(::poll(&pfd, 1, 8000) <= 0)
-				{
-					::close(fd);
-					fail("连接超时");
-					return;
-				}
-				int err = 0;
-				socklen_t len = sizeof err;
-				getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len);
-				if(err)
-				{
-					::close(fd);
-					fail(std::format("连接失败（errno {}）", err));
-					return;
-				}
-			}
-			else if(rc < 0)
-			{
-				::close(fd);
-				fail(std::format("连接失败（errno {}）", errno));
-				return;
-			}
-			if(room.gen.load() != myGen)
-			{
-				::close(fd);
-				return;
-			}
-			int nodelay = 1;
-			setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof nodelay);
-			auto [crc, size] = romFingerprint(std::string{appPtr->system().contentLocation()});
-			HelloPacket hello{};
-			hello.crc = crc;
-			hello.size = size;
-			if(!writeAll(fd, &hello, sizeof hello))
-			{
-				::close(fd);
-				fail("发送握手失败");
-				return;
-			}
-			char reply[helloReplySize]{};
-			if(!readAll(fd, reply, helloReplySize, 5000))
-			{
-				::close(fd);
-				fail("房主无响应");
-				return;
-			}
-			if(std::string_view{reply} != "ROM OK")
-			{
-				::close(fd);
-				fail(std::string{reply});
-				return;
-			}
-			if(room.gen.load() != myGen)
-			{
-				::close(fd);
-				return;
-			}
-			room.connFd.store(fd);
-			room.setClientStatus("已连接，你是 2P");
-			lanIoLoop(fd, room, false, myGen);
-		}};
 	}
 
 public:
@@ -2174,7 +2113,6 @@ public:
 		item.emplace_back(&screenshot);
 		item.emplace_back(&resetSessionOptions);
 		item.emplace_back(&hostOnLan);
-		item.emplace_back(&joinRoom);
 		item.emplace_back(&luaScript);
 		item.emplace_back(&close);
 	}
@@ -2197,8 +2135,6 @@ public:
 			lanRoom().setStatus(std::format("开启于 {}", roomAddressStr(lanRoom().port)));
 		auto hostStatus = lanRoom().getStatus();
 		hostOnLan.compile(hostStatus.empty() ? std::string{"创建局域网房间"} : std::format("创建局域网房间（{}）", hostStatus));
-		auto clientStatus = lanRoom().getClientStatus();
-		joinRoom.compile(clientStatus.empty() ? std::string{"加入房间"} : std::format("加入房间（{}）", clientStatus));
 		bool netLock = app().netplayActive;
 		luaScript.setActive(!netLock || app().netplayHost);
 		bool luaAct = false;
@@ -2488,10 +2424,318 @@ EditRamCheatView::EditRamCheatView(ViewAttachParams attach, Cheat& cheat_, Cheat
 		}
 	} {}
 
+static void lanConnectToRoom(EmuApp &app, std::string ip, uint16_t port)
+{
+	auto &room = lanRoom();
+	app.pauseUnfocused = false; // 进入多人游戏：不因失焦暂停
+	app.pauseForViews = false;  // 联机期间打开界面也不暂停
+	NetSync::shared.netplayMode.store(true);
+	room.setClientStatus(std::format("正在连接 {}:{}", ip, port));
+	app.postMessage(4, false, std::format("正在连接 {}:{}", ip, port));
+	if(room.worker.joinable())
+		room.worker.detach();
+	uint32_t myGen = ++room.gen;
+	room.joiningRoom.store(true);
+	room.romLoadDone.store(false);
+	EmuApp *appPtr = &app;
+	room.worker = std::thread{[appPtr, ip, port, myGen]()
+	{
+		auto &room = lanRoom();
+		auto fail = [&](std::string msg)
+		{
+			room.setClientStatus(std::move(msg));
+			if(room.gen.load() == myGen)
+			{
+				NetSync::shared.netplayMode.store(false);
+				room.joiningRoom.store(false);
+			}
+			appPtr->runOnMainThread([appPtr](auto)
+			{
+				auto msg2 = lanRoom().getClientStatus();
+				appPtr->pauseUnfocused = true;
+				appPtr->pauseForViews = true;
+				if(!msg2.empty())
+					appPtr->postMessage(8, true, msg2);
+			});
+		};
+		int fd = socket(AF_INET, SOCK_STREAM, 0);
+		if(fd < 0)
+		{
+			fail(std::format("socket() 失败（errno {}）", errno));
+			return;
+		}
+		sockaddr_in addr{};
+		addr.sin_family = AF_INET;
+		addr.sin_port = htons(port);
+		if(inet_pton(AF_INET, ip.c_str(), &addr.sin_addr) != 1)
+		{
+			::close(fd);
+			fail("IP 地址无效");
+			return;
+		}
+		auto flags = fcntl(fd, F_GETFL, 0);
+		fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+		int rc = connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr);
+		if(rc < 0 && errno == EINPROGRESS)
+		{
+			pollfd pfd{fd, POLLOUT, 0};
+			if(::poll(&pfd, 1, 8000) <= 0)
+			{
+				::close(fd);
+				fail("连接超时");
+				return;
+			}
+			int err = 0;
+			socklen_t len = sizeof err;
+			getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len);
+			if(err)
+			{
+				::close(fd);
+				fail(std::format("连接失败（errno {}）", err));
+				return;
+			}
+		}
+		else if(rc < 0)
+		{
+			::close(fd);
+			fail(std::format("连接失败（errno {}）", errno));
+			return;
+		}
+		if(room.gen.load() != myGen)
+		{
+			::close(fd);
+			return;
+		}
+		int nodelay = 1;
+		setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof nodelay);
+		// 1) 发送 ROM 请求（空指纹）
+		HelloPacket req{};
+		req.crc = 0;
+		req.size = 0;
+		if(!writeAll(fd, &req, sizeof req))
+		{
+			::close(fd);
+			fail("发送握手失败");
+			return;
+		}
+		// 2) 读 160 字节回复：ROM 传输头或错误文本
+		char hdrBuf[helloReplySize]{};
+		if(!readAll(fd, hdrBuf, helloReplySize, 8000))
+		{
+			::close(fd);
+			fail("房主无响应");
+			return;
+		}
+		if(std::string_view{hdrBuf, 8} != "NESROM01")
+		{
+			::close(fd);
+			std::string errText{hdrBuf, strnlen(hdrBuf, helloReplySize)};
+			fail(errText.empty() ? std::string{"房主拒绝连接"} : errText);
+			return;
+		}
+		RomTransferHeader hdr{};
+		std::memcpy(&hdr, hdrBuf, sizeof hdr);
+		if(!hdr.size || hdr.size > 64u * 1024 * 1024)
+		{
+			::close(fd);
+			fail("ROM 文件大小无效");
+			return;
+		}
+		std::string fileName{hdr.name, std::min<size_t>(hdr.nameLen, sizeof hdr.name)};
+		auto slash = fileName.find_last_of('/');
+		if(slash != std::string::npos)
+			fileName = fileName.substr(slash + 1);
+		auto bslash = fileName.find_last_of('\\');
+		if(bslash != std::string::npos)
+			fileName = fileName.substr(bslash + 1);
+		if(fileName.empty() || fileName == "." || fileName == "..")
+			fileName = "lan-rom.nes";
+		if(!AppMeta::defaultFsFilter(fileName))
+			fileName += ".nes";
+		std::string savePath;
+		try
+		{
+			auto ctx = appPtr->appContext();
+			auto dir = ctx.supportPath();
+			if(!FS::exists(dir))
+				FS::create_directory(dir);
+			savePath = std::string{FS::pathString(dir, "lan-rom-" + fileName)};
+		}
+		catch(...)
+		{
+			::close(fd);
+			fail("无法创建 ROM 保存路径");
+			return;
+		}
+		std::ofstream of{savePath, std::ios::binary | std::ios::trunc};
+		if(!of)
+		{
+			::close(fd);
+			fail("无法保存 ROM 文件");
+			return;
+		}
+		uint32_t calcCrc = 0;
+		uint32_t got = 0;
+		std::array<uint8_t, 64 * 1024> buf{};
+		while(got < hdr.size)
+		{
+			size_t want = std::min<size_t>(buf.size(), (size_t)(hdr.size - got));
+			if(!readAll(fd, buf.data(), want, 15000))
+			{
+				of.close();
+				::close(fd);
+				fail("ROM 传输中断");
+				return;
+			}
+			calcCrc = CalcCRC32(calcCrc, buf.data(), (uint32_t)want);
+			of.write(reinterpret_cast<const char*>(buf.data()), std::streamsize(want));
+			got += (uint32_t)want;
+			if(room.gen.load() != myGen)
+			{
+				of.close();
+				::close(fd);
+				return;
+			}
+		}
+		of.close();
+		if(calcCrc != hdr.crc)
+		{
+			::close(fd);
+			fail("ROM 传输校验失败");
+			return;
+		}
+		// 3) 由主线程加载下载的 ROM 并运行
+		{
+			std::lock_guard lk(room.mtx);
+			room.pendingRomPath = savePath;
+			room.pendingRomName = fileName;
+		}
+		room.romLoadDone.store(false);
+		room.romLoadGen.store(myGen);
+		appPtr->runOnMainThread([appPtr](auto)
+		{
+			std::string path, name;
+			{
+				auto &room = lanRoom();
+				std::lock_guard lk(room.mtx);
+				path = room.pendingRomPath;
+				name = room.pendingRomName;
+			}
+			if(path.empty())
+				return;
+			appPtr->createSystemWithMedia({}, path.c_str(), name, Input::KeyEvent{}, {}, appPtr->attachParams(),
+				[appPtr](const Input::Event &ev)
+				{
+					appPtr->recentContent.add(appPtr->system());
+					appPtr->launchSystem(ev);
+					auto &room = lanRoom();
+					if(room.romLoadGen.load() == room.gen.load())
+						room.romLoadDone.store(true);
+				});
+		});
+		for(int i = 0; i < 300; i++)
+		{
+			if(room.gen.load() != myGen)
+			{
+				::close(fd);
+				return;
+			}
+			if(room.romLoadDone.load())
+				break;
+			std::this_thread::sleep_for(std::chrono::milliseconds(100));
+		}
+		if(!room.romLoadDone.load())
+		{
+			::close(fd);
+			fail("加载 ROM 超时");
+			return;
+		}
+		// 4) 加载完成后用下载文件指纹确认握手
+		auto [myCrc, mySize] = romFingerprint(savePath);
+		HelloPacket hello{};
+		hello.crc = myCrc;
+		hello.size = mySize;
+		if(!writeAll(fd, &hello, sizeof hello))
+		{
+			::close(fd);
+			fail("发送握手失败");
+			return;
+		}
+		char reply[helloReplySize]{};
+		if(!readAll(fd, reply, helloReplySize, 10000))
+		{
+			::close(fd);
+			fail("房主无响应");
+			return;
+		}
+		if(std::string_view{reply} != "ROM OK")
+		{
+			::close(fd);
+			fail(std::string{std::string_view{reply}.substr(0, strnlen(reply, helloReplySize))});
+			return;
+		}
+		if(room.gen.load() != myGen)
+		{
+			::close(fd);
+			return;
+		}
+		room.joiningRoom.store(false);
+		room.connFd.store(fd);
+		room.setClientStatus("已连接，你是 2P");
+		lanIoLoop(fd, room, false, myGen);
+	}};
+}
+
+class CustomMainMenuView : public MainMenuView
+{
+	TextMenuItem joinRoomMain;
+
+public:
+	CustomMainMenuView(ViewAttachParams attach): MainMenuView{attach, true}
+	{
+		joinRoomMain = {"加入房间", attachParams(), [this](Input::Event e){ promptJoinRoom(e); }};
+		reloadItems();
+	}
+
+	void reloadItems() override
+	{
+		item.clear();
+		loadFileBrowserItems();
+		item.emplace_back(&joinRoomMain);
+		loadStandardItems();
+	}
+
+	void promptJoinRoom(Input::Event e)
+	{
+		pushAndShowNewCollectValueInputView<const char*>(attachParams(), e, "服务器 IP:端口", "192.168.1.2:7777",
+			[this](CollectTextInputView &, auto text)
+			{
+				std::string_view str{text};
+				auto colon = str.rfind(':');
+				if(colon == std::string_view::npos)
+				{
+					app().postMessage("格式为 IP:端口，例如 192.168.1.2:7777");
+					return false;
+				}
+				auto ipStr = std::string{str.substr(0, colon)};
+				auto portStr = std::string{str.substr(colon + 1)};
+				int port = std::atoi(portStr.c_str());
+				if(port <= 0 || port > 65535)
+				{
+					app().postMessage("端口无效");
+					return false;
+				}
+				lanConnectToRoom(app(), ipStr, (uint16_t)port);
+				return true;
+			});
+	}
+};
+
 std::unique_ptr<View> EmuApp::makeCustomView(ViewAttachParams attach, ViewID id)
 {
 	switch(id)
 	{
+		case ViewID::MAIN_MENU: return std::make_unique<CustomMainMenuView>(attach);
 		case ViewID::SYSTEM_ACTIONS: return std::make_unique<CustomSystemActionsView>(attach);
 		case ViewID::VIDEO_OPTIONS: return std::make_unique<CustomVideoOptionView>(attach, videoLayer);
 		case ViewID::AUDIO_OPTIONS: return std::make_unique<CustomAudioOptionView>(attach, audio);

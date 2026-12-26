@@ -111,5 +111,6 @@ void sendLuaSnapshot(); // 房主：发作弊后发 Lua 脚本快照（HOST_SEND
 void applyLuaPayload(const std::vector<uint8_t> &data); // 客机：应用房主 Lua 脚本（模拟线程）
 bool loadLuaScript(bool active, const std::vector<uint8_t> &source); // 停止并重载脚本（模拟线程/挂起时调用）
 void clearLuaScriptState(); // 关闭/切换游戏时清空脚本状态
+bool keepLanOnLoad(); // 正在加入房间加载下载的 ROM 时，不要关闭联机连接
 
 }
