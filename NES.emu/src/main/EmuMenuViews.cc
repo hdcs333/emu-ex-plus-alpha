@@ -797,7 +797,7 @@ struct HelloPacket
 	uint64_t size{};
 };
 
-static constexpr size_t helloReplySize = 64;
+static constexpr size_t helloReplySize = 160;
 
 // 固定 64 字节、以 0 填充的握手回复：客户端按固定长度读，避免中文 UTF-8 被截断
 static void sendHelloReply(int fd, std::string_view msg)
@@ -1996,9 +1996,9 @@ private:
 				auto [crc, size] = romFingerprint(std::string{appPtr->system().contentLocation()});
 				if(hello.magic != HelloPacket{}.magic || hello.crc != crc || hello.size != size)
 				{
-					sendHelloReply(client, "ROM 不同，无法连接");
+					sendHelloReply(client, std::format("ROM 不同，无法连接\n房主 {:08X}/{} 对方 {:08X}/{}", crc, (unsigned long long)size, (unsigned long long)hello.crc, (unsigned long long)hello.size));
 					::close(client);
-					room.setStatus(std::format("已拒绝 {}（ROM 不同）", ipBuf));
+					room.setStatus(std::format("已拒绝 {}（ROM 不同 {:08X}/{})", ipBuf, crc, (unsigned long long)size));
 					continue;
 				}
 				sendHelloReply(client, "ROM OK");
@@ -2064,6 +2064,12 @@ private:
 				room.setClientStatus(std::move(msg));
 				if(room.gen.load() == myGen)
 					NetSync::shared.netplayMode.store(false);
+				appPtr->runOnMainThread([appPtr = appPtr](auto)
+				{
+					auto msg2 = lanRoom().getClientStatus();
+					if(!msg2.empty())
+						appPtr->postMessage(8, true, msg2);
+				});
 			};
 			int fd = socket(AF_INET, SOCK_STREAM, 0);
 			if(fd < 0)
