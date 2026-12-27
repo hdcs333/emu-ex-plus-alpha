@@ -759,16 +759,38 @@ public:
 namespace
 {
 
-static bool writeAll(int fd, const void *data, size_t size)
+static bool writeAll(int fd, const void *data, size_t size, int timeoutMs = 5000)
 {
 	auto *ptr = reinterpret_cast<const uint8_t*>(data);
+	auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds{timeoutMs};
 	while(size)
 	{
 		auto n = ::send(fd, ptr, size, MSG_NOSIGNAL);
-		if(n <= 0)
-			return false;
-		ptr += n;
-		size -= (size_t)n;
+		if(n > 0)
+		{
+			ptr += n;
+			size -= (size_t)n;
+			continue;
+		}
+		if(n < 0 && errno == EINTR)
+			continue;
+		if(n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+		{
+			// 非阻塞 socket（客户端）/高延迟网络遇到发送缓冲满：等可写后重试
+			auto remainMs = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
+			if(remainMs <= 0)
+				return false;
+			pollfd pfd{fd, POLLOUT, 0};
+			int rc;
+			do
+			{
+				rc = ::poll(&pfd, 1, (int)remainMs);
+			} while(rc < 0 && errno == EINTR);
+			if(rc <= 0)
+				return false;
+			continue;
+		}
+		return false;
 	}
 	return true;
 }
@@ -776,12 +798,23 @@ static bool writeAll(int fd, const void *data, size_t size)
 static bool readAll(int fd, void *data, size_t size, int timeoutMs)
 {
 	auto *ptr = reinterpret_cast<uint8_t*>(data);
+	auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds{timeoutMs};
 	while(size)
 	{
+		auto remainMs = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
+		if(remainMs <= 0)
+			return false;
 		pollfd pfd{fd, POLLIN, 0};
-		if(::poll(&pfd, 1, timeoutMs) <= 0)
+		int rc;
+		do
+		{
+			rc = ::poll(&pfd, 1, (int)remainMs);
+		} while(rc < 0 && errno == EINTR);
+		if(rc <= 0)
 			return false;
 		auto n = ::recv(fd, ptr, size, 0);
+		if(n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK))
+			continue;
 		if(n <= 0)
 			return false;
 		ptr += n;
@@ -1173,7 +1206,11 @@ static void lanIoLoop(int fd, LanRoom &room, bool isHost, uint32_t gen)
 		pollfd pfd{fd, POLLIN, 0};
 		int rc = ::poll(&pfd, 1, 500);
 		if(rc < 0)
+		{
+			if(errno == EINTR)
+				continue;
 			break;
+		}
 		if(rc == 0)
 		{
 			// 空闲时也维持测速
@@ -1989,7 +2026,7 @@ private:
 		addr.sin_family = AF_INET;
 		addr.sin_addr.s_addr = htonl(INADDR_ANY);
 		addr.sin_port = htons(port);
-		if(bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) < 0 || listen(fd, 1) < 0)
+		if(bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) < 0 || listen(fd, 8) < 0)
 		{
 			::close(fd);
 			app().postMessage(4, false, std::format("无法打开端口 {}（errno {}）", port, errno));
@@ -2029,7 +2066,7 @@ private:
 				char ipBuf[INET_ADDRSTRLEN]{};
 				inet_ntop(AF_INET, &peer.sin_addr, ipBuf, sizeof ipBuf);
 				HelloPacket hello{};
-				if(!readAll(client, &hello, sizeof hello, 5000))
+				if(!readAll(client, &hello, sizeof hello, 10000))
 				{
 					::close(client);
 					continue;
@@ -2498,7 +2535,7 @@ static void lanConnectToRoom(EmuApp &app, std::string ip, uint16_t port)
 		if(rc < 0 && errno == EINPROGRESS)
 		{
 			pollfd pfd{fd, POLLOUT, 0};
-			if(::poll(&pfd, 1, 8000) <= 0)
+			if(::poll(&pfd, 1, 20000) <= 0)
 			{
 				::close(fd);
 				fail("连接超时");
@@ -2539,7 +2576,7 @@ static void lanConnectToRoom(EmuApp &app, std::string ip, uint16_t port)
 		}
 		// 2) 读 160 字节回复：ROM 传输头或错误文本
 		char hdrBuf[helloReplySize]{};
-		if(!readAll(fd, hdrBuf, helloReplySize, 8000))
+		if(!readAll(fd, hdrBuf, helloReplySize, 12000))
 		{
 			::close(fd);
 			fail("房主无响应");
@@ -2680,7 +2717,7 @@ static void lanConnectToRoom(EmuApp &app, std::string ip, uint16_t port)
 			return;
 		}
 		char reply[helloReplySize]{};
-		if(!readAll(fd, reply, helloReplySize, 10000))
+		if(!readAll(fd, reply, helloReplySize, 15000))
 		{
 			::close(fd);
 			fail("房主无响应");
