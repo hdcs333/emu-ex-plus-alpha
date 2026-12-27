@@ -190,7 +190,7 @@ bool startPlayback(EmuApp &app, const std::string &path, std::string &err)
 	}
 	if(!ok)
 	{
-		err = "无法加载 FM2 文件";
+		err = "无法加载录像文件";
 		return false;
 	}
 	setPaused(false);

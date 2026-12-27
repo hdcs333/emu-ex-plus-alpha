@@ -1807,13 +1807,24 @@ void loadLRActionSetting(ApplicationContext ctx, NesSystem &sys)
 }
 
 // =======================================================
-static bool isFm2File(std::string_view name)
+static bool isMovieFile(std::string_view name)
 {
-	if(name.size() < 4)
-		return false;
-	auto ext = name.substr(name.size() - 4);
-	return ext[0] == '.' && (ext[1] == 'f' || ext[1] == 'F')
-		&& (ext[2] == 'm' || ext[2] == 'M') && ext[3] == '2';
+	auto endsWith = [&](std::string_view ext)
+	{
+		if(name.size() < ext.size())
+			return false;
+		auto tail = name.substr(name.size() - ext.size());
+		for(size_t i = 0; i < ext.size(); i++)
+		{
+			char c = tail[i];
+			if(c >= 'A' && c <= 'Z')
+				c += 'a' - 'A';
+			if(c != ext[i])
+				return false;
+		}
+		return true;
+	};
+	return endsWith(".fm2") || endsWith(".fm") || endsWith(".fm3");
 }
 
 class RecentTasMoviesView : public TextTableView, public MainAppHelper
@@ -1879,7 +1890,7 @@ public:
 	void pickFile(const Input::Event &e)
 	{
 		auto picker = std::make_unique<FilePicker>(attachParams(), FSPicker::Mode::FILE,
-			NameFilterFunc{&isFm2File}, e, false);
+			NameFilterFunc{&isMovieFile}, e, false);
 		picker->setPath(app().contentSearchPath);
 		picker->setOnSelectPath([this](FSPicker &, CStringView path, std::string_view, const Input::Event &)
 		{
