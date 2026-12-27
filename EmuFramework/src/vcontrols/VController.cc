@@ -191,6 +191,30 @@ void VController::place()
 	{
 		elem.place(bounds, windowBounds, isPortrait);
 	}
+	// 计算 "+1f" 按钮位置：紧挨聊天按钮左侧（与聊天按钮同尺寸）
+	tasAdvanceRect = {};
+	for(auto &elem : uiElements)
+	{
+		elem.visit(overloaded
+		{
+			[&](VControllerUIButtonGroup &grp)
+			{
+				for(const auto &b : grp.buttons)
+				{
+					if(b.enabled && b.key.codes[0] && AppKeyCode(b.key.codes[0]) == AppKeyCode::chat)
+					{
+						auto r = b.bounds();
+						if(r.size().x > 0 && r.size().y > 0)
+						{
+							tasAdvanceRect = r;
+							tasAdvanceRect.x -= r.size().x;
+						}
+					}
+				}
+			},
+			[](auto &) {}
+		});
+	}
 	dragTracker.setDragStartPixels(win.widthMMInPixels(1.));
 }
 
@@ -262,6 +286,13 @@ KeyInfo VController::keyboardKeyFromPointer(const Input::MotionEvent &e)
 bool VController::pointerInputEvent(const Input::MotionEvent &e, WindowRect gameRect)
 {
 	assume(e.isPointer());
+	if((e.pushed() || e.released()) && app().tasAdvanceVisible.load()
+		&& tasAdvanceRect.size().x > 0 && tasAdvanceRect.size().y > 0 && tasAdvanceRect.overlaps(e.pos()))
+	{
+		if(e.pushed() && app().onTasAdvanceFrame)
+			app().onTasAdvanceFrame();
+		return true;
+	}
 	if(e.pushed() || e.released())
 	{
 		for(const auto &grp: uiElements)
@@ -422,6 +453,19 @@ void VController::draw(Gfx::RendererCommands &__restrict__ cmds, bool showHidden
 					[](auto &) {}
 				});
 			}
+		}
+		if(app().tasAdvanceVisible.load() && tasAdvanceText && tasAdvanceBtnBg
+			&& tasAdvanceRect.size().x > 0 && tasAdvanceRect.size().y > 0)
+		{
+			auto r = tasAdvanceRect;
+			tasAdvanceBtnBg->write(0, {.bounds = r.as<int16_t>()});
+			cmds.basicEffect().disableTexture(cmds);
+			cmds.setColor(Gfx::Color{0.f, 0.f, 0.f, .45f * alphaF});
+			cmds.drawQuad(*tasAdvanceBtnBg, 0);
+			cmds.basicEffect().enableAlphaTexture(cmds);
+			int tx = r.x + (int(r.size().x) - int(tasAdvanceText->pixelSize().x)) / 2;
+			int ty = r.y + int(r.size().y) / 2;
+			tasAdvanceText->draw(cmds, {tx, ty}, LC2DO, Gfx::Color{alphaF});
 		}
 	}
 }
@@ -877,6 +921,11 @@ void VController::configure(Window &win, Gfx::Renderer &renderer, const Gfx::Gly
 	chatText->makeGlyphs();
 	chatText->compile();
 	chatBtnBg.reset(new Gfx::IQuads{renderer.mainTask, {.size = 1}});
+	tasAdvanceText = std::make_unique<Gfx::Text>(renderer.mainTask, const_cast<Gfx::GlyphTextureSet*>(&face));
+	tasAdvanceText->resetString("+1f");
+	tasAdvanceText->makeGlyphs();
+	tasAdvanceText->compile();
+	tasAdvanceBtnBg.reset(new Gfx::IQuads{renderer.mainTask, {.size = 1}});
 	fanQuadIdxs = {renderer.mainTask, {.size = 24}}; // for rendering DPads with FanQuads
 	{
 		auto indices = fanQuadIdxs.map();

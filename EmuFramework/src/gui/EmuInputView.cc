@@ -68,7 +68,7 @@ bool EmuInputView::setAltSpeedMode(AltSpeedMode mode, bool on)
 
 void EmuInputView::updateRunSpeed(AltSpeedMode mode)
 {
-	app().setRunSpeed(speedToggleActive ? app().altSpeedAsDouble(mode) : 1.);
+	app().setRunSpeed(speedToggleActive ? app().altSpeedAsDouble(mode) : app().selectedRunSpeed);
 }
 
 bool EmuInputView::inputEvent(const Input::Event& e, ViewInputEventParams)

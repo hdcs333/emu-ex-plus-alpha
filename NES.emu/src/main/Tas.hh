@@ -1,0 +1,43 @@
+#pragma once
+
+/*  TAS（FM2 录制/回放、帧暂停、变速）普通符号接口。
+    被 Main.cc（system 模块实现单元，全局模块片段 include）与普通 TU 共同包含。 */
+
+#include <atomic>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace EmuEx
+{
+
+class EmuApp;
+
+namespace NesTas
+{
+
+struct RecentMovie
+{
+	std::string path;
+	std::string name;
+};
+
+bool isPaused() noexcept; // TAS 暂停中（与普通菜单暂停不同）
+bool consumeAdvanceFrame(uint32_t &pad) noexcept; // 取走一次 +1f 请求及点击时捕获的输入
+void requestAdvance();
+void setPaused(bool on);
+bool isRecording();
+bool isPlaying();
+double currentSpeed();
+void setSpeed(EmuApp &app, double speed);
+bool startPlayback(EmuApp &app, const std::string &path, std::string &err);
+bool startRecording(EmuApp &app, std::string &outPath, std::string &err);
+void stopRecording(EmuApp &app);
+void beforeLoadState(); // 播放 FM2 时读档前停止播放
+void onCloseSystem(); // 关闭/切换游戏时停止录制/播放并重置状态
+void prepareForNetplay(EmuApp &app); // 联机前停止 TAS 并恢复 1x 速度
+std::vector<RecentMovie> recentMovies();
+void initTas(EmuApp &app);
+
+}
+}

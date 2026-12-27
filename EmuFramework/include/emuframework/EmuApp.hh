@@ -16,6 +16,8 @@
 	along with EmuFramework.  If not, see <http://www.gnu.org/licenses/> */
 
 #include <emuframework/defs.hh>
+#include <atomic>
+#include <functional>
 #include <emuframework/EmuSystem.hh>
 #include <emuframework/EmuSystemTask.hh>
 #include <emuframework/EmuAudio.hh>
@@ -131,6 +133,10 @@ public:
 	bool netplayActive{false}; // LAN 联机同步期间（由 NES 联机模块维护）
 	bool netplayHost{false};   // 本机是房主(1P)
 	void (*netplayHostStateLoadedHook)() = nullptr; // 联机主机成功读档后触发重同步（由 NES 联机模块设置）
+	// TAS（NES 端维护）：暂停时显示 +1f 按钮、点击回调、持久变速
+	std::atomic<bool> tasAdvanceVisible{};
+	std::function<void()> onTasAdvanceFrame;
+	double selectedRunSpeed{1.};
 	void showUI(bool updateTopView = true);
 	void launchSystem(const Input::Event &);
 	static bool hasArchiveExtension(std::string_view name);

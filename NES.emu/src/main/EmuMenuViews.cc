@@ -16,6 +16,7 @@
 #include <emuframework/viewUtils.hh>
 #include <emuframework/FilePicker.hh>
 #include "LanChat.hh"
+#include "Tas.hh"
 #include <fceu/driver.h>
 #include <fceu/types.h>
 #include <fceu/fceulua.h>
@@ -1806,6 +1807,146 @@ void loadLRActionSetting(ApplicationContext ctx, NesSystem &sys)
 }
 
 // =======================================================
+static bool isFm2File(std::string_view name)
+{
+	if(name.size() < 4)
+		return false;
+	auto ext = name.substr(name.size() - 4);
+	return ext[0] == '.' && (ext[1] == 'f' || ext[1] == 'F')
+		&& (ext[2] == 'm' || ext[2] == 'M') && ext[3] == '2';
+}
+
+class RecentTasMoviesView : public TextTableView, public MainAppHelper
+{
+	std::vector<NesTas::RecentMovie> entries;
+
+public:
+	RecentTasMoviesView(ViewAttachParams attach): TextTableView{"最近录制", attach, 16}
+	{
+		entries = NesTas::recentMovies();
+		if(entries.empty())
+		{
+			appendItem("暂无录制", [](const Input::Event &){});
+			if(!textItem.empty())
+				textItem.back().setActive(false);
+		}
+		else
+		{
+			for(size_t i = 0; i < entries.size(); i++)
+			{
+				appendItem(entries[i].name, [this, i](const Input::Event &)
+				{
+					std::string err;
+					if(NesTas::startPlayback(app(), entries[i].path, err))
+						app().showEmulation();
+					else
+						app().postMessage(3, true, err);
+				});
+			}
+		}
+	}
+};
+
+class TasSpeedView : public TextTableView, public MainAppHelper
+{
+public:
+	TasSpeedView(ViewAttachParams attach): TextTableView{"变速", attach, 7}
+	{
+		static constexpr std::array speeds{0.125, 0.25, 0.5, 1., 2., 4., 8.};
+		for(double s : speeds)
+		{
+			appendItem(std::format("{:g}x", s), [this, s](const Input::Event &)
+			{
+				NesTas::setSpeed(app(), s);
+				dismiss();
+			});
+		}
+	}
+};
+
+class TasPlayMenuView : public TableView, public MainAppHelper
+{
+	TextMenuItem recentItem, openItem;
+	std::array<MenuItem*, 2> menuItem{&recentItem, &openItem};
+
+public:
+	TasPlayMenuView(ViewAttachParams attach):
+		TableView{"播放 .fm2", attach, menuItem},
+		recentItem{"最近录制", attach, [this](Input::Event e){ pushAndShow(makeView<RecentTasMoviesView>(), e); }},
+		openItem{"打开文件", attach, [this](Input::Event e){ pickFile(e); }}
+	{}
+
+	void pickFile(const Input::Event &e)
+	{
+		auto picker = std::make_unique<FilePicker>(attachParams(), FSPicker::Mode::FILE,
+			NameFilterFunc{&isFm2File}, e, false);
+		picker->setPath(app().contentSearchPath);
+		picker->setOnSelectPath([this](FSPicker &, CStringView path, std::string_view, const Input::Event &)
+		{
+			std::string filePath{path.data(), path.size()};
+			std::string err;
+			if(NesTas::startPlayback(app(), filePath, err))
+				app().showEmulation();
+			else
+				app().postMessage(3, true, err);
+		});
+		pushAndShow(std::move(picker), e, false);
+	}
+};
+
+class TasMenuView : public TableView, public MainAppHelper
+{
+	TextMenuItem playItem, recordItem, pauseItem, speedItem;
+	std::array<MenuItem*, 4> menuItem{&playItem, &recordItem, &pauseItem, &speedItem};
+
+public:
+	TasMenuView(ViewAttachParams attach):
+		TableView{"TAS 编辑", attach, menuItem},
+		playItem{"播放 .fm2", attach, [this](Input::Event e){ pushAndShow(makeView<TasPlayMenuView>(), e); }},
+		recordItem{"录制 .fm2", attach, [this](Input::Event e){ toggleRecord(); }},
+		pauseItem{"暂停", attach, [this](Input::Event e){ togglePause(); }},
+		speedItem{"变速", attach, [this](Input::Event e){ pushAndShow(makeView<TasSpeedView>(), e); }}
+	{
+		refresh();
+	}
+
+	void onShow() override
+	{
+		TableView::onShow();
+		refresh();
+	}
+
+	void refresh()
+	{
+		recordItem.compile(NesTas::isRecording() ? std::string{"停止录制"} : std::string{"录制 .fm2"});
+		pauseItem.compile(NesTas::isPaused() ? std::string{"继续"} : std::string{"暂停"});
+		speedItem.compile(std::format("变速（{:g}x）", NesTas::currentSpeed()));
+	}
+
+	void toggleRecord()
+	{
+		if(NesTas::isRecording())
+		{
+			NesTas::stopRecording(app());
+			refresh();
+		}
+		else
+		{
+			std::string path, err;
+			if(NesTas::startRecording(app(), path, err))
+				app().showEmulation();
+			else
+				app().postMessage(3, true, err);
+		}
+	}
+
+	void togglePause()
+	{
+		NesTas::setPaused(!NesTas::isPaused());
+		refresh();
+	}
+};
+
 class LuaScriptView : public TableView, public MainAppHelper
 {
 	TextMenuItem select, reload, stop;
@@ -2006,10 +2147,17 @@ private:
 		[this](Input::Event e) { pushAndShow(makeView<LuaScriptView>(), e); }
 	};
 
+	TextMenuItem tasMenu
+	{
+		"TAS 编辑", attachParams(),
+		[this](Input::Event e) { pushAndShow(makeView<TasMenuView>(), e); }
+	};
+
 	// ---------- 房主：对局域网开放 ----------
 	void startLanHost(uint16_t port)
 	{
 		auto &room = lanRoom();
+		NesTas::prepareForNetplay(app());
 		if(room.hosting)
 		{
 			app().postMessage(4, false, std::format("局域网房间已开启，端口 {}", room.port));
@@ -2171,6 +2319,7 @@ public:
 		item.emplace_back(&resetSessionOptions);
 		item.emplace_back(&hostOnLan);
 		item.emplace_back(&luaScript);
+		item.emplace_back(&tasMenu);
 		item.emplace_back(&close);
 	}
 
@@ -2202,6 +2351,7 @@ public:
 			luaName = NetSync::shared.luaName;
 		}
 		luaScript.compile(luaAct ? std::format("Lua 脚本（{}）", luaName) : std::string{"Lua 脚本"});
+		tasMenu.setActive(!netLock); // 联机时禁用 TAS
 	}
 };
 class CustomSystemOptionView : public SystemOptionView, public MainAppHelper
@@ -2484,6 +2634,7 @@ EditRamCheatView::EditRamCheatView(ViewAttachParams attach, Cheat& cheat_, Cheat
 static void lanConnectToRoom(EmuApp &app, std::string ip, uint16_t port)
 {
 	auto &room = lanRoom();
+	NesTas::prepareForNetplay(app);
 	app.pauseUnfocused = false; // 进入多人游戏：不因失焦暂停
 	app.pauseForViews = false;  // 联机期间打开界面也不暂停
 	NetSync::shared.netplayMode.store(true);

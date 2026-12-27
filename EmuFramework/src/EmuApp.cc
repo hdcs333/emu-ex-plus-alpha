@@ -1014,7 +1014,7 @@ void EmuApp::resetInput()
 {
 	inputManager.turboModifierActive = false;
 	inputManager.turboActions = {};
-	setRunSpeed(1.);
+	setRunSpeed(selectedRunSpeed);
 }
 
 void EmuApp::setRunSpeed(double speed)

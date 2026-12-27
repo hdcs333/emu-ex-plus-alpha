@@ -31,6 +31,7 @@ module;
 #include "NetSync.hh" // 联机帧同步共享状态（普通符号）
 #include <fceu/fceulua.h>
 #include "LuaSupport.hh"
+#include "Tas.hh"
 
 module system;
 import io;
@@ -81,6 +82,7 @@ FS::FileString NesSystem::stateFilename(int slot, std::string_view name) const
 
 void NesSystem::readState(EmuApp &app, std::span<uint8_t> buff)
 {
+	NesTas::beforeLoadState(); // 播放 FM2 时读档会停止播放
 	EmuFileIO memFile{buff};
 	if(!FCEUSS_LoadFP(&memFile, SSLOADPARAM_NOBACKUP))
 		throw std::runtime_error("状态数据无效");
@@ -129,6 +131,7 @@ void NesSystem::closeSystem()
 	// 关闭游戏：关掉联机房间，恢复 pause 相关默认值（加入房间下载 ROM 时保留连接）
 	if(!NetSync::keepLanOnLoad())
 		shutdownLanRoom(EmuApp::get(appContext()));
+	NesTas::onCloseSystem();
 	FCEUI_CloseGame();
 	fdsIsAccessing = false;
 }
@@ -334,6 +337,7 @@ void NesSystem::loadContent(IO &io, EmuSystemCreateParams, OnLoadProgressDelegat
 		shutdownLanRoom(EmuApp::get(appContext()));
 	// 注册聊天按钮回调（此时主窗口/ViewController 已就绪；NesApp 构造时窗口还不存在会崩）
 	initLanChat(EmuApp::get(appContext()));
+	NesTas::initTas(EmuApp::get(appContext()));
 }
 
 bool NesSystem::onVideoRenderFormatChange(EmuVideo &video, PixelFormat fmt)
@@ -875,6 +879,21 @@ void NesSystem::runFrame(EmuSystemTaskContext taskCtx, EmuVideo *video, EmuAudio
 	bool skip = !video && !optionCompatibleFrameskip;
 	if(NetSync::shared.active.load(std::memory_order_relaxed))
 		skip = false; // 联机同步期间固定走完整模拟路径，保证两端一致（不能用 frameskip 近路）
+	if(!NetSync::shared.active.load(std::memory_order_relaxed) && NesTas::isPaused())
+	{
+		// TAS 暂停：游戏画面冻结，只有点击 +1f 才推进一帧（输入为点击瞬间的虚拟按键）
+		uint32_t capturedPad = 0;
+		if(!NesTas::consumeAdvanceFrame(capturedPad))
+		{
+			if(video)
+				video->startUnchangedFrame(taskCtx);
+			return;
+		}
+		auto holder = static_cast<NesSystemHolder&>(*this);
+		padData = capturedPad;
+		FCEUI_Emulate(taskCtx, holder, video, skip, audio);
+		return;
+	}
 	nesSyncRunFrame(taskCtx, *this, video, audio, skip);
 }
 

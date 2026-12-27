@@ -12,6 +12,7 @@ target_sources(nesemu PRIVATE
 	main/input.cc
 	main/options.cc
 	main/EmuMenuViews.cc
+	main/Tas.cc
 	main/FceuApi.cc
 	main/Cheats.cc
 	main/LuaSupport.cc
