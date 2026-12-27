@@ -1884,6 +1884,7 @@ public:
 		auto slash = path.find_last_of('/');
 		std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
 		applyNewScript(true, std::move(data), name);
+		app().showEmulation(); // 选好脚本后直接退出菜单回到游戏
 	}
 
 	void reloadScript()
