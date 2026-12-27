@@ -152,6 +152,11 @@ void setPaused(bool on)
 	gApp().tasAdvanceVisible.store(on);
 }
 
+void syncMovieUi()
+{
+	gApp().tasMoviePlayingLabel.store(FCEUMOV_Mode(MOVIEMODE_PLAY) != 0);
+}
+
 bool isRecording()
 {
 	return FCEUMOV_Mode(MOVIEMODE_RECORD);
@@ -194,6 +199,7 @@ bool startPlayback(EmuApp &app, const std::string &path, std::string &err)
 		return false;
 	}
 	setPaused(false);
+	syncMovieUi();
 	addRecentMovie(path);
 	return true;
 }
@@ -213,6 +219,7 @@ bool startRecording(EmuApp &app, std::string &outPath, std::string &err)
 		return false;
 	}
 	setPaused(false);
+	syncMovieUi();
 	addRecentMovie(path);
 	return true;
 }
@@ -228,6 +235,7 @@ void stopRecording(EmuApp &app)
 	}
 	if(!path.empty())
 		addRecentMovie(path);
+	syncMovieUi();
 }
 
 void beforeLoadState()
@@ -235,6 +243,7 @@ void beforeLoadState()
 	// 播放 FM2 时读档：按要求停止播放
 	if(FCEUMOV_Mode(MOVIEMODE_PLAY | MOVIEMODE_FINISHED))
 		FCEUI_StopMovie();
+	syncMovieUi();
 }
 
 void onCloseSystem()
@@ -254,6 +263,7 @@ void onCloseSystem()
 	pausedFlag.store(false);
 	advancePending.store(false);
 	gApp().tasAdvanceVisible.store(false);
+	gApp().tasMoviePlayingLabel.store(false);
 	gApp().selectedRunSpeed = 1.;
 }
 
@@ -276,6 +286,7 @@ void prepareForNetplay(EmuApp &app)
 	if(!recPath.empty())
 		addRecentMovie(recPath);
 	setPaused(false);
+	syncMovieUi();
 	if(app.selectedRunSpeed != 1.)
 	{
 		app.selectedRunSpeed = 1.;

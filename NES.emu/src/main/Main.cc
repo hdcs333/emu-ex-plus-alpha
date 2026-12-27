@@ -540,6 +540,7 @@ void nesSyncRunFrame(EmuSystemTaskContext taskCtx, NesSystem &sys, EmuVideo *vid
 				lk.unlock();
 				sys.padData = nesSoloPadData(sys);
 				FCEUI_Emulate(taskCtx, holder, video, skip, audio);
+				NesTas::syncMovieUi();
 				return;
 			}
 			case NetSync::HOST_SEND_STATE:
@@ -892,6 +893,7 @@ void NesSystem::runFrame(EmuSystemTaskContext taskCtx, EmuVideo *video, EmuAudio
 		auto holder = static_cast<NesSystemHolder&>(*this);
 		padData = capturedPad;
 		FCEUI_Emulate(taskCtx, holder, video, skip, audio);
+		NesTas::syncMovieUi();
 		return;
 	}
 	nesSyncRunFrame(taskCtx, *this, video, audio, skip);

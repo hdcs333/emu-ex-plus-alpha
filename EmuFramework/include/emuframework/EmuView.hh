@@ -50,6 +50,7 @@ public:
 	void prepareDraw() final;
 	void draw(Gfx::RendererCommands &__restrict__, ViewDrawParams p = {}) const final;
 	void drawStatsText(Gfx::RendererCommands& __restrict__);
+	void drawTasOverlay(Gfx::RendererCommands& __restrict__);
 	bool hasLayer() const { return layer; }
 	void setLayoutInputView(EmuInputView *view) { inputView = view; }
 	void setShowFrameTimingStats(bool);
@@ -75,7 +76,15 @@ private:
 	std::string frameTimingStatsStr;
 	std::string audioStatsStr;
 	std::string statsStr;
+	struct TasOverlayDisplay
+	{
+		Gfx::Text text;
+		Gfx::IQuads bgQuads;
+		WRect rect{};
+	};
+
 	StatsDisplay statsDisplay;
+	TasOverlayDisplay tasOverlayDisplay;
 	bool showStats{};
 	bool showFrameTimingStats{};
 	bool showAudioStats{};

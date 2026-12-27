@@ -33,6 +33,7 @@ void setSpeed(EmuApp &app, double speed);
 bool startPlayback(EmuApp &app, const std::string &path, std::string &err);
 bool startRecording(EmuApp &app, std::string &outPath, std::string &err);
 void stopRecording(EmuApp &app);
+void syncMovieUi(); // 根据当前 movie 状态刷新播放标签
 void beforeLoadState(); // 播放 FM2 时读档前停止播放
 void onCloseSystem(); // 关闭/切换游戏时停止录制/播放并重置状态
 void prepareForNetplay(EmuApp &app); // 联机前停止 TAS 并恢复 1x 速度
