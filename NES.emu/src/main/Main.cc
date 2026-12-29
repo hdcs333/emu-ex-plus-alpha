@@ -878,11 +878,12 @@ void nesSyncRunFrame(EmuSystemTaskContext taskCtx, NesSystem &sys, EmuVideo *vid
 void NesSystem::runFrame(EmuSystemTaskContext taskCtx, EmuVideo *video, EmuAudio *audio)
 {
 	bool skip = !video && !optionCompatibleFrameskip;
-	if(NetSync::shared.active.load(std::memory_order_relaxed))
-		skip = false; // 联机同步期间固定走完整模拟路径，保证两端一致（不能用 frameskip 近路）
-	if(!NetSync::shared.active.load(std::memory_order_relaxed) && NesTas::isPaused())
+	bool netActive = NetSync::shared.active.load(std::memory_order_relaxed);
+	if(netActive || NesTas::isMovieActive() || NesTas::isPaused())
+		skip = false; // 联机/TAS 播放录制时固定走完整渲染路径，避免 frameskip 改变时序导致回放不一致
+	if(!netActive && NesTas::isPaused())
 	{
-		// TAS 暂停：游戏画面冻结，只有点击 +1f 才推进一帧（输入为点击瞬间的虚拟按键）
+		// TAS 暂停：游戏画面冻结，只有点击 +1f/+2f/+5f 才推进对应帧数（输入为点击瞬间的虚拟按键）
 		uint32_t capturedPad = 0;
 		if(!NesTas::consumeAdvanceFrame(capturedPad))
 		{

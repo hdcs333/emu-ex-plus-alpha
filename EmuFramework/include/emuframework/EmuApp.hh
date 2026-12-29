@@ -136,7 +136,7 @@ public:
 	// TAS（NES 端维护）：暂停时显示 +1f 按钮、点击回调、持久变速
 	std::atomic<bool> tasAdvanceVisible{};
 	std::atomic<bool> tasMoviePlayingLabel{}; // 正在播放 FM2 录像（显示左下角标签）
-	std::function<void()> onTasAdvanceFrame;
+	std::function<void(int)> onTasAdvanceFrame;
 	double selectedRunSpeed{1.};
 	void showUI(bool updateTopView = true);
 	void launchSystem(const Input::Event &);

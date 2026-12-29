@@ -655,9 +655,9 @@ private:
 	const Gfx::GlyphTextureSet *facePtr{};
 	std::unique_ptr<Gfx::Text> chatText; // “Chat” 文字（聊天按钮）
 	std::unique_ptr<Gfx::IQuads> chatBtnBg;
-	std::unique_ptr<Gfx::Text> tasAdvanceText; // “+1f” 文字（仅 TAS 暂停时显示）
-	std::unique_ptr<Gfx::IQuads> tasAdvanceBtnBg;
-	WRect tasAdvanceRect{}; // 位于聊天按钮左侧
+	std::array<std::unique_ptr<Gfx::Text>, 3> tasAdvanceText; // “+1f/+2f/+5f” 文字（仅 TAS 暂停时显示）
+	std::array<std::unique_ptr<Gfx::IQuads>, 3> tasAdvanceBtnBg;
+	std::array<WRect, 3> tasAdvanceRects{}; // 依次位于聊天按钮左侧
 	Gfx::IndexBuffer<uint8_t> fanQuadIdxs;
 	Gfx::TextureBinding gamepadTex, uiTex;
 	VControllerKeyboard kb;

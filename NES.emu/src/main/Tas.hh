@@ -23,8 +23,9 @@ struct RecentMovie
 };
 
 bool isPaused() noexcept; // TAS 暂停中（与普通菜单暂停不同）
-bool consumeAdvanceFrame(uint32_t &pad) noexcept; // 取走一次 +1f 请求及点击时捕获的输入
-void requestAdvance();
+bool isMovieActive(); // 正在播放/录制 FM2（需关闭跳帧保证确定性）
+bool consumeAdvanceFrame(uint32_t &pad) noexcept; // 取走一帧步进请求及点击时捕获的输入
+void requestAdvance(int frames = 1);
 void setPaused(bool on);
 bool isRecording();
 bool isPlaying();

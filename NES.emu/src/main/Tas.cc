@@ -9,6 +9,7 @@
 #include <fceu/driver.h>
 #include <fceu/fceu.h>
 #include <fceu/movie.h>
+#include "NetSync.hh"
 #include "Tas.hh"
 import system;
 import emuex;
@@ -22,8 +23,21 @@ namespace
 {
 
 std::atomic<bool> pausedFlag{false};
-std::atomic<bool> advancePending{false};
+std::atomic<uint32_t> advanceRemaining{0};
 std::atomic<uint32_t> advancePad{0};
+
+void resetLuaForMovie()
+{
+	bool luaActive = false;
+	std::vector<uint8_t> luaSrc;
+	{
+		std::lock_guard lk(NetSync::shared.mtx);
+		luaActive = NetSync::shared.luaActive;
+		luaSrc = NetSync::shared.luaSource;
+	}
+	// 每个录像从同一初始 Lua 状态开始，避免脚本内部状态累积导致回放不一致
+	NetSync::loadLuaScript(luaActive, luaSrc);
+}
 
 std::string baseName(const std::string &p)
 {
@@ -124,31 +138,41 @@ bool isPaused() noexcept
 	return pausedFlag.load();
 }
 
-bool consumeAdvanceFrame(uint32_t &pad) noexcept
+bool isMovieActive()
 {
-	if(advancePending.exchange(false))
-	{
-		pad = advancePad.load();
-		return true;
-	}
-	return false;
+	return FCEUMOV_Mode(MOVIEMODE_PLAY | MOVIEMODE_RECORD) != 0;
 }
 
-void requestAdvance()
+bool consumeAdvanceFrame(uint32_t &pad) noexcept
 {
-	if(!pausedFlag.load())
+	for(;;)
+	{
+		uint32_t n = advanceRemaining.load();
+		if(n == 0)
+			return false;
+		if(advanceRemaining.compare_exchange_weak(n, n - 1))
+		{
+			pad = advancePad.load();
+			return true;
+		}
+	}
+}
+
+void requestAdvance(int frames)
+{
+	if(!pausedFlag.load() || frames <= 0)
 		return;
-	// 捕获点击 +1f 的瞬间虚拟按键状态（input.cc 已按 L+R 规则过滤到 padData）
+	// 捕获点击按钮的瞬间虚拟按键状态（input.cc 已按 L+R 规则过滤到 padData）
 	uint32_t pad = static_cast<NesSystem&>(gApp().system()).padData;
 	advancePad.store(pad);
-	advancePending.store(true);
+	advanceRemaining.fetch_add((uint32_t)frames);
 }
 
 void setPaused(bool on)
 {
 	pausedFlag.store(on);
 	if(!on)
-		advancePending.store(false);
+		advanceRemaining.store(0);
 	gApp().tasAdvanceVisible.store(on);
 }
 
@@ -192,6 +216,8 @@ bool startPlayback(EmuApp &app, const std::string &path, std::string &err)
 		ok = FCEUI_LoadMovie(path.c_str(), true, 0);
 		if(ok && !FCEUMOV_Mode(MOVIEMODE_PLAY))
 			ok = false;
+		if(ok)
+			resetLuaForMovie();
 	}
 	if(!ok)
 	{
@@ -212,6 +238,8 @@ bool startRecording(EmuApp &app, std::string &outPath, std::string &err)
 		auto suspendCtx = app.suspendEmulationThread();
 		// 从 power-on 第 0 帧开始录制
 		FCEUI_SaveMovie(path.c_str(), MOVIE_FLAG_FROM_POWERON, L"");
+		if(FCEUMOV_Mode(MOVIEMODE_RECORD))
+			resetLuaForMovie();
 	}
 	if(!FCEUMOV_Mode(MOVIEMODE_RECORD))
 	{
@@ -261,7 +289,7 @@ void onCloseSystem()
 	if(!recPath.empty())
 		addRecentMovie(recPath);
 	pausedFlag.store(false);
-	advancePending.store(false);
+	advanceRemaining.store(0);
 	gApp().tasAdvanceVisible.store(false);
 	gApp().tasMoviePlayingLabel.store(false);
 	gApp().selectedRunSpeed = 1.;
@@ -316,9 +344,9 @@ std::vector<RecentMovie> recentMovies()
 
 void initTas(EmuApp &app)
 {
-	app.onTasAdvanceFrame = []()
+	app.onTasAdvanceFrame = [](int frames)
 	{
-		requestAdvance();
+		requestAdvance(frames);
 	};
 }
 
