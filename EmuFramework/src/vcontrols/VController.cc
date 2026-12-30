@@ -207,10 +207,11 @@ void VController::place()
 						if(r.size().x > 0 && r.size().y > 0)
 						{
 							int w = int(r.size().x);
+							int gap = std::max(3, w / 5); // 按钮之间留出间距，避免和聊天按钮挤在一起
 							for(int i = 0; i < 3; i++)
 							{
 								tasAdvanceRects[i] = r;
-								tasAdvanceRects[i].x -= w * (i + 1);
+								tasAdvanceRects[i].x -= (w + gap) * (i + 1);
 							}
 						}
 					}
