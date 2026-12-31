@@ -347,7 +347,6 @@ void EmuView::setShowAudioStats(bool on)
 
 void EmuView::setFrameTimingStats(FrameTimingViewStats viewStats)
 {
-	updateTasInputTable(); // 每帧模拟结束后更新输入表（不在绘制回调里改文本缓冲）
 	if(!showFrameTimingStats)
 		return;
 	const Screen& emuScreen = *screen();

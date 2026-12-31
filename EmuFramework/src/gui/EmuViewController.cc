@@ -361,6 +361,8 @@ static Gfx::DrawAsyncMode drawAsyncMode(bool showingEmulation)
 
 bool EmuViewController::drawMainWindow(Window &win, WindowDrawParams params, Gfx::RendererTask &task)
 {
+	if(showingEmulation)
+		emuView.updateTasInputTable(); // 在提交绘制前更新输入表行号（避开绘制回调）
 	return task.draw(win, params, {.asyncMode = drawAsyncMode(app().systemTask.waitingForPresent())},
 		[this, isBlankFrame = std::exchange(drawBlankFrame, {})](Window &win, Gfx::RendererCommands &cmds)
 	{
@@ -399,6 +401,8 @@ bool EmuViewController::drawMainWindow(Window &win, WindowDrawParams params, Gfx
 
 bool EmuViewController::drawExtraWindow(Window &win, WindowDrawParams params, Gfx::RendererTask &task)
 {
+	if(showingEmulation)
+		emuView.updateTasInputTable();
 	return task.draw(win, params, {.asyncMode = drawAsyncMode(showingEmulation)},
 		[this](Window &win, Gfx::RendererCommands &cmds)
 	{

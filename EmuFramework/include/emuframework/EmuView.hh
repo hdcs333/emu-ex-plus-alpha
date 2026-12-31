@@ -54,6 +54,7 @@ public:
 	void drawStatsText(Gfx::RendererCommands& __restrict__);
 	void drawTasOverlay(Gfx::RendererCommands& __restrict__);
 	void drawTasInputTable(Gfx::RendererCommands& __restrict__);
+	void updateTasInputTable();
 	bool hasLayer() const { return layer; }
 	void setLayoutInputView(EmuInputView *view) { inputView = view; }
 	void setShowFrameTimingStats(bool);
@@ -99,7 +100,6 @@ private:
 	WRect tasTableRect{};
 	std::array<int, tasTableRows> tasTableLastFrames{};
 	int tasTablePad{}, tasTableFrameColW{}, tasTableCellW{}, tasTableRowH{}, tasTableHeaderH{};
-	void updateTasInputTable();
 	bool showStats{};
 	bool showFrameTimingStats{};
 	bool showAudioStats{};
