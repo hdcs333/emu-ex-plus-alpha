@@ -83,6 +83,7 @@ void EmuView::drawStatsText(Gfx::RendererCommands &__restrict__ cmds)
 		return;
 	using namespace Gfx;
 	cmds.basicEffect().disableTexture(cmds);
+	cmds.basicEffect().setModelView(cmds, Gfx::Mat4::ident());
 	cmds.set(BlendMode::ALPHA);
 	cmds.setColor({0., 0., 0., .25});
 	cmds.drawQuad(statsDisplay.bgQuads, 0);
@@ -193,6 +194,7 @@ void EmuView::drawTasInputTable(Gfx::RendererCommands &__restrict__ cmds)
 	int cellGap = std::max(1, tasTablePad / 3);
 	auto &basic = cmds.basicEffect();
 	basic.disableTexture(cmds);
+	basic.setModelView(cmds, Gfx::Mat4::ident());
 	cmds.set(BlendMode::ALPHA);
 	tasTablePanel.write(0, {.bounds = tasTableRect.as<int16_t>()});
 	cmds.setColor(Color{0.f, 0.f, 0.f, .55f});
@@ -296,6 +298,7 @@ void EmuView::drawTasOverlay(Gfx::RendererCommands &__restrict__ cmds)
 		return;
 	using namespace Gfx;
 	cmds.basicEffect().disableTexture(cmds);
+	cmds.basicEffect().setModelView(cmds, Gfx::Mat4::ident());
 	cmds.set(BlendMode::ALPHA);
 	cmds.setColor({0., 0., 0., .55});
 	cmds.drawQuad(tasOverlayDisplay.bgQuads, 0);
