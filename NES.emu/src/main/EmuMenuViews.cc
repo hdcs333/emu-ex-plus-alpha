@@ -1850,6 +1850,7 @@ public:
 					std::string err;
 					if(NesTas::startPlayback(app(), entries[i].path, err))
 					{
+						app().audio.open();
 						app().showEmulation();
 						app().startAudio(); // 确保播放开始后音频流已恢复
 					}
@@ -1901,6 +1902,7 @@ public:
 			std::string err;
 			if(NesTas::startPlayback(app(), filePath, err))
 			{
+				app().audio.open();
 				app().showEmulation();
 				app().startAudio(); // 确保播放开始后音频流已恢复
 			}
@@ -1952,6 +1954,7 @@ public:
 			std::string path, err;
 			if(NesTas::startRecording(app(), path, err))
 			{
+				app().audio.open();
 				app().showEmulation();
 				app().startAudio(); // 确保录制开始后音频流已恢复
 			}

@@ -32,6 +32,7 @@ module;
 #include <fceu/fceulua.h>
 #include "LuaSupport.hh"
 #include "Tas.hh"
+#include <cstdio>
 
 module system;
 import io;
@@ -371,6 +372,23 @@ void emulateSound(EmuAudio *audio)
 		copy_n(sound, maxAudioFrames, sound16);
 		audio->writeFrames(sound16, frames);
 	}
+	static int tasDbgFrame = 0;
+	bool movieActive = NesTas::isMovieActive();
+	if(movieActive && (tasDbgFrame < 30 || tasDbgFrame % 300 == 0))
+	{
+		FILE *f = ::fopen("/sdcard/Exagear/nes.emu/tas_debug.log", "a");
+		if(f)
+		{
+			::fprintf(f, "emuSound f=%d frames=%d audio=%d enabled=%d vol=%.2f sndRate=%u soundVol=%d\n",
+				tasDbgFrame, frames, audio ? 1 : 0, audio ? (int)audio->isEnabled() : -1,
+				audio ? audio->volume() : -1.f, (unsigned)FSettings.SndRate, FSettings.SoundVolume);
+			::fclose(f);
+		}
+	}
+	if(movieActive)
+		tasDbgFrame++;
+	else
+		tasDbgFrame = 0;
 }
 
 void NesSystem::updateVideoPixmap(EmuVideo &video, bool horizontalCrop, int lines)

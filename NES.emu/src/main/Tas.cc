@@ -219,6 +219,17 @@ bool startPlayback(EmuApp &app, const std::string &path, std::string &err)
 		if(ok)
 			resetLuaForMovie();
 	}
+	{
+		auto &appAudio = gApp().audio;
+		FILE *f = ::fopen("/sdcard/Exagear/nes.emu/tas_debug.log", "a");
+		if(f)
+		{
+			::fprintf(f, "startPlayback ok=%d sndRate=%u soundVol=%d audioEnabled=%d audioVol=%.2f audioRate=%d maxRate=%d\n",
+				ok ? 1 : 0, (unsigned)FSettings.SndRate, FSettings.SoundVolume,
+				(int)appAudio.isEnabled(), appAudio.volume(), appAudio.rate(), appAudio.maxRate());
+			::fclose(f);
+		}
+	}
 	if(!ok)
 	{
 		err = "无法加载录像文件";
