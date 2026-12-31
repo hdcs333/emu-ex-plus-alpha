@@ -83,9 +83,11 @@ FS::FileString NesSystem::stateFilename(int slot, std::string_view name) const
 
 void NesSystem::readState(EmuApp &app, std::span<uint8_t> buff)
 {
-	NesTas::beforeLoadState(); // 播放 FM2 时读档会停止播放
+	NesTas::beforeLoadState(); // 只读播放 FM2 时读档会停止播放
 	EmuFileIO memFile{buff};
-	if(!FCEUSS_LoadFP(&memFile, SSLOADPARAM_NOBACKUP))
+	bool ok = FCEUSS_LoadFP(&memFile, SSLOADPARAM_NOBACKUP);
+	NesTas::afterLoadState(); // 可读写播放读档后已转为录制：刷新标签/表格
+	if(!ok)
 		throw std::runtime_error("状态数据无效");
 }
 

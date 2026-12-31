@@ -25,6 +25,52 @@ namespace
 std::atomic<bool> pausedFlag{false};
 std::atomic<uint32_t> advanceRemaining{0};
 std::atomic<uint32_t> advancePad{0};
+std::vector<uint8_t> movieP1Bits; // 当前播放 FM2 的 1P 每帧输入（bit7=A..bit0=R）
+
+void clearInputTable()
+{
+	movieP1Bits.clear();
+	auto &app = gApp();
+	app.tasInputTableVisible.store(false);
+	app.tasInputFrameCount = 0;
+	app.tasInputRowStart = 0;
+	app.tasInputCurrentFrame = -1;
+	app.tasInputButtons.fill(0);
+}
+
+void parseMovieInputs(const std::string &path)
+{
+	movieP1Bits.clear();
+	std::ifstream f{path};
+	if(!f)
+		return;
+	std::string line;
+	while(std::getline(f, line))
+	{
+		if(!line.empty() && line.back() == '\r')
+			line.pop_back();
+		if(line.empty() || line[0] != '|')
+			continue;
+		auto p1 = line.find('|', 1);
+		if(p1 == std::string::npos)
+			continue;
+		auto p2 = line.find('|', p1 + 1);
+		if(p2 == std::string::npos)
+			continue;
+		auto field = line.substr(p1 + 1, p2 - p1 - 1);
+		uint8_t bits = 0;
+		for(int i = 0; i < 8; i++)
+		{
+			bits <<= 1;
+			char c = i < (int)field.size() ? field[i] : '.';
+			if(c != '.' && c != ' ')
+				bits |= 1;
+		}
+		movieP1Bits.push_back(bits);
+		if(movieP1Bits.size() >= 2'000'000)
+			break;
+	}
+}
 
 void resetLuaForMovie()
 {
@@ -178,7 +224,30 @@ void setPaused(bool on)
 
 void syncMovieUi()
 {
-	gApp().tasMoviePlayingLabel.store(FCEUMOV_Mode(MOVIEMODE_PLAY) != 0);
+	auto &app = gApp();
+	bool playing = FCEUMOV_Mode(MOVIEMODE_PLAY) != 0;
+	app.tasMoviePlayingLabel.store(playing);
+	bool tableOk = playing && !movieP1Bits.empty();
+	app.tasInputTableVisible.store(tableOk);
+	if(tableOk)
+	{
+		int count = (int)movieP1Bits.size();
+		int cur = FCEUMOV_GetFrame() - 1;
+		if(cur < 0)
+			cur = 0;
+		if(cur >= count)
+			cur = count - 1;
+		int rows = EmuApp::tasInputTableRows;
+		int start = std::max(0, cur - (rows - 1));
+		app.tasInputRowStart = start;
+		app.tasInputCurrentFrame = cur;
+		app.tasInputFrameCount = count;
+		for(int i = 0; i < rows; i++)
+		{
+			int fr = start + i;
+			app.tasInputButtons[i] = fr < count ? movieP1Bits[fr] : 0;
+		}
+	}
 }
 
 bool isRecording()
@@ -202,7 +271,7 @@ void setSpeed(EmuApp &app, double speed)
 	app.setRunSpeed(speed);
 }
 
-bool startPlayback(EmuApp &app, const std::string &path, std::string &err)
+bool startPlayback(EmuApp &app, const std::string &path, bool readOnly, std::string &err)
 {
 	if(path.empty() || ::access(path.c_str(), R_OK) != 0)
 	{
@@ -213,7 +282,7 @@ bool startPlayback(EmuApp &app, const std::string &path, std::string &err)
 	{
 		auto suspendCtx = app.suspendEmulationThread();
 		// FCEUI_LoadMovie 会停止当前 movie、重启游戏并从第 0 帧开始播放（内嵌 savestate 会自动载入）
-		ok = FCEUI_LoadMovie(path.c_str(), true, 0);
+		ok = FCEUI_LoadMovie(path.c_str(), readOnly, 0);
 		if(ok && !FCEUMOV_Mode(MOVIEMODE_PLAY))
 			ok = false;
 		if(ok)
@@ -224,8 +293,8 @@ bool startPlayback(EmuApp &app, const std::string &path, std::string &err)
 		FILE *f = ::fopen("/sdcard/Exagear/nes.emu/tas_debug.log", "a");
 		if(f)
 		{
-			::fprintf(f, "startPlayback ok=%d sndRate=%u soundVol=%d audioEnabled=%d audioVol=%.2f audioRate=%d maxRate=%d\n",
-				ok ? 1 : 0, (unsigned)FSettings.SndRate, FSettings.SoundVolume,
+			::fprintf(f, "startPlayback ok=%d ro=%d sndRate=%u soundVol=%d audioEnabled=%d audioVol=%.2f audioRate=%d maxRate=%d\n",
+				ok ? 1 : 0, readOnly ? 1 : 0, (unsigned)FSettings.SndRate, FSettings.SoundVolume,
 				(int)appAudio.isEnabled(), appAudio.volume(), appAudio.rate(), appAudio.maxRate());
 			::fclose(f);
 		}
@@ -235,6 +304,10 @@ bool startPlayback(EmuApp &app, const std::string &path, std::string &err)
 		err = "无法加载录像文件";
 		return false;
 	}
+	if(ok)
+		parseMovieInputs(path);
+	else
+		clearInputTable();
 	setPaused(false);
 	syncMovieUi();
 	addRecentMovie(path);
@@ -257,6 +330,7 @@ bool startRecording(EmuApp &app, std::string &outPath, std::string &err)
 		err = "无法开始录制（无法创建 FM2 文件）";
 		return false;
 	}
+	clearInputTable();
 	setPaused(false);
 	syncMovieUi();
 	addRecentMovie(path);
@@ -279,9 +353,15 @@ void stopRecording(EmuApp &app)
 
 void beforeLoadState()
 {
-	// 播放 FM2 时读档：按要求停止播放
-	if(FCEUMOV_Mode(MOVIEMODE_PLAY | MOVIEMODE_FINISHED))
+	// 只读播放时读档：按要求停止播放
+	// 可读写播放时读档不停止，由 FCEUX 的 read+write 读档逻辑转为从该状态继续录制（保留前面帧）
+	if(FCEUMOV_Mode(MOVIEMODE_PLAY | MOVIEMODE_FINISHED) && FCEUI_GetMovieToggleReadOnly())
 		FCEUI_StopMovie();
+	syncMovieUi();
+}
+
+void afterLoadState()
+{
 	syncMovieUi();
 }
 
@@ -299,6 +379,7 @@ void onCloseSystem()
 	}
 	if(!recPath.empty())
 		addRecentMovie(recPath);
+	clearInputTable();
 	pausedFlag.store(false);
 	advanceRemaining.store(0);
 	gApp().tasAdvanceVisible.store(false);
@@ -324,6 +405,7 @@ void prepareForNetplay(EmuApp &app)
 	}
 	if(!recPath.empty())
 		addRecentMovie(recPath);
+	clearInputTable();
 	setPaused(false);
 	syncMovieUi();
 	if(app.selectedRunSpeed != 1.)

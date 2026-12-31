@@ -377,6 +377,7 @@ bool EmuViewController::drawMainWindow(Window &win, WindowDrawParams params, Gfx
 				viewStack.draw(cmds);
 			emuView.drawStatsText(cmds);
 			emuView.drawTasOverlay(cmds);
+			emuView.drawTasInputTable(cmds);
 			if(winData.hasPopup)
 				popup.draw(cmds);
 			cmds.present(std::exchange(presentTime, {}));
@@ -405,6 +406,7 @@ bool EmuViewController::drawExtraWindow(Window &win, WindowDrawParams params, Gf
 		cmds.basicEffect().setModelViewProjection(cmds, Gfx::Mat4::ident(), winData.projM);
 		emuView.draw(cmds);
 		emuView.drawTasOverlay(cmds);
+		emuView.drawTasInputTable(cmds);
 		if(winData.hasPopup)
 		{
 			popup.draw(cmds);

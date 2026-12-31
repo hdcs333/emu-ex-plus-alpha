@@ -1827,6 +1827,34 @@ static bool isMovieFile(std::string_view name)
 	return endsWith(".fm2") || endsWith(".fm") || endsWith(".fm3");
 }
 
+class TasPlayModeView : public TableView, public MainAppHelper
+{
+	std::string path;
+	TextMenuItem readOnlyItem, readWriteItem;
+	std::array<MenuItem*, 2> menuItem{&readOnlyItem, &readWriteItem};
+
+	void start(bool readOnly)
+	{
+		std::string err;
+		if(NesTas::startPlayback(app(), path, readOnly, err))
+		{
+			app().audio.open();
+			app().showEmulation();
+			app().startAudio();
+		}
+		else
+			app().postMessage(3, true, err);
+	}
+
+public:
+	TasPlayModeView(ViewAttachParams attach, std::string path):
+		TableView{"播放模式", attach, menuItem},
+		path{std::move(path)},
+		readOnlyItem{"只读播放", attach, [this](Input::Event e){ start(true); }},
+		readWriteItem{"可读写播放", attach, [this](Input::Event e){ start(false); }}
+	{}
+};
+
 class RecentTasMoviesView : public TextTableView, public MainAppHelper
 {
 	std::vector<NesTas::RecentMovie> entries;
@@ -1845,17 +1873,9 @@ public:
 		{
 			for(size_t i = 0; i < entries.size(); i++)
 			{
-				appendItem(entries[i].name, [this, i](const Input::Event &)
+				appendItem(entries[i].name, [this, i](const Input::Event &ev)
 				{
-					std::string err;
-					if(NesTas::startPlayback(app(), entries[i].path, err))
-					{
-						app().audio.open();
-						app().showEmulation();
-						app().startAudio(); // 确保播放开始后音频流已恢复
-					}
-					else
-						app().postMessage(3, true, err);
+					pushAndShow(makeView<TasPlayModeView>(entries[i].path), ev);
 				});
 			}
 		}
@@ -1896,18 +1916,10 @@ public:
 		auto picker = std::make_unique<FilePicker>(attachParams(), FSPicker::Mode::FILE,
 			NameFilterFunc{&isMovieFile}, e, false);
 		picker->setPath(app().contentSearchPath);
-		picker->setOnSelectPath([this](FSPicker &, CStringView path, std::string_view, const Input::Event &)
+		picker->setOnSelectPath([this](FSPicker &, CStringView path, std::string_view, const Input::Event &ev)
 		{
 			std::string filePath{path.data(), path.size()};
-			std::string err;
-			if(NesTas::startPlayback(app(), filePath, err))
-			{
-				app().audio.open();
-				app().showEmulation();
-				app().startAudio(); // 确保播放开始后音频流已恢复
-			}
-			else
-				app().postMessage(3, true, err);
+			pushAndShow(makeView<TasPlayModeView>(std::move(filePath)), ev);
 		});
 		pushAndShow(std::move(picker), e, false);
 	}

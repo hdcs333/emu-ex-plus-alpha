@@ -32,9 +32,21 @@ EmuView::EmuView(ViewAttachParams attach, EmuVideoLayer *layer, EmuSystem &sys):
 	layer{layer},
 	sysPtr{&sys},
 	statsDisplay{Gfx::Text{attach.rendererTask, &defaultFace()}, Gfx::IQuads{attach.rendererTask, {.size = 1}}},
-	tasOverlayDisplay{Gfx::Text{attach.rendererTask, &defaultFace()}, Gfx::IQuads{attach.rendererTask, {.size = 1}}}
+	tasOverlayDisplay{Gfx::Text{attach.rendererTask, &defaultFace()}, Gfx::IQuads{attach.rendererTask, {.size = 1}}},
+	tasTableQuads{attach.rendererTask, {.size = 128}}
 {
 	tasOverlayDisplay.text.resetString("正在播放录像");
+	static constexpr std::array<const char*, 9> headerLabels{"Frame", "A", "B", "S", "T", "U", "D", "L", "R"};
+	for(int i = 0; i < 9; i++)
+	{
+		tasTableHeaders[i] = std::make_unique<Gfx::Text>(attach.rendererTask, &defaultFace());
+		tasTableHeaders[i]->resetString(headerLabels[i]);
+	}
+	for(int i = 0; i < tasTableRows; i++)
+	{
+		tasTableRowTexts[i] = std::make_unique<Gfx::Text>(attach.rendererTask, &defaultFace());
+		tasTableLastFrames[i] = -9999;
+	}
 }
 
 void EmuView::prepareDraw()
@@ -45,6 +57,7 @@ void EmuView::prepareDraw()
 		statsDisplay.text.face()->precacheAlphaNum(renderer());
 	}
 	tasOverlayDisplay.text.makeGlyphs();
+	updateTasInputTable();
 }
 
 void EmuView::draw(Gfx::RendererCommands&__restrict__ cmds, ViewDrawParams) const
@@ -91,7 +104,136 @@ void EmuView::place()
 			tasOverlayDisplay.bgQuads.write(0, {.bounds = rect.as<int16_t>()});
 		}
 	}
+	// 计算左侧输入表尺寸/位置
+	for(int i = 0; i < 9; i++)
+	{
+		tasTableHeaders[i]->makeGlyphs();
+		tasTableHeaders[i]->compile();
+	}
+	tasTableRowTexts[0]->resetString("000000");
+	tasTableRowTexts[0]->makeGlyphs();
+	tasTableRowTexts[0]->compile();
+	int numW = tasTableRowTexts[0]->width();
+	for(int i = 0; i < tasTableRows; i++)
+		tasTableLastFrames[i] = -9999;
+	int sp = std::max(2, int(tasTableHeaders[1]->spaceWidth()));
+	int glyphH = std::max(tasTableHeaders[0]->fullHeight(), tasTableHeaders[1]->fullHeight());
+	tasTablePad = sp;
+	tasTableFrameColW = std::max(tasTableHeaders[0]->width(), numW) + sp * 2;
+	tasTableCellW = 0;
+	for(int i = 1; i < 9; i++)
+		tasTableCellW = std::max(tasTableCellW, tasTableHeaders[i]->width());
+	tasTableCellW += sp * 2;
+	tasTableHeaderH = glyphH + sp;
+	tasTableRowH = glyphH + std::max(2, sp / 2);
+	int tableW = tasTablePad + tasTableFrameColW + tasTableCellW * 8 + tasTablePad;
+	int tableH = tasTablePad + tasTableHeaderH + tasTableRowH * tasTableRows + tasTablePad;
+	auto v = viewRect();
+	int margin = std::max(4, int(v.xSize() * 0.015f));
+	int x = v.x + margin;
+	int y = v.y + std::max(margin, (v.ySize() - tableH) / 2);
+	tasTableRect = {{x, y}, {tableW, tableH}};
 	placeStats();
+}
+
+void EmuView::updateTasInputTable()
+{
+	auto &app = EmuApp::get(system().appContext());
+	if(!app.tasInputTableVisible.load())
+		return;
+	int rowStart = app.tasInputRowStart;
+	int frameCount = app.tasInputFrameCount;
+	for(int i = 0; i < tasTableRows; i++)
+	{
+		int frame = rowStart + i;
+		if(frame < 0 || frame >= frameCount)
+		{
+			if(tasTableLastFrames[i] != -1)
+			{
+				tasTableRowTexts[i]->resetString();
+				tasTableLastFrames[i] = -1;
+			}
+			continue;
+		}
+		if(tasTableLastFrames[i] != frame)
+		{
+			tasTableRowTexts[i]->resetString(std::format("{}", frame));
+			tasTableRowTexts[i]->makeGlyphs();
+			tasTableRowTexts[i]->compile();
+			tasTableLastFrames[i] = frame;
+		}
+	}
+}
+
+void EmuView::drawTasInputTable(Gfx::RendererCommands &__restrict__ cmds)
+{
+	auto &app = EmuApp::get(system().appContext());
+	if(!app.tasInputTableVisible.load())
+		return;
+	if(tasTableRect.size().x <= 0 || tasTableRect.size().y <= 0)
+		return;
+	using namespace Gfx;
+	int x0 = tasTableRect.x + tasTablePad;
+	int y0 = tasTableRect.y + tasTablePad;
+	int rowsY0 = y0 + tasTableHeaderH;
+	int rowStart = app.tasInputRowStart;
+	int frameCount = app.tasInputFrameCount;
+	int curFrame = app.tasInputCurrentFrame;
+	int qi = 0;
+	auto addQuad = [&](WRect r, Color c)
+	{
+		if(qi < (int)tasTableQuads.size())
+			IColQuad({.bounds = r.as<int16_t>(), .color = c}).write(tasTableQuads, qi++);
+	};
+	addQuad(tasTableRect, Color{0.f, 0.f, 0.f, .55f});
+	addQuad(WRect{{tasTableRect.x, tasTableRect.y}, {tasTableRect.xSize(), tasTablePad + tasTableHeaderH}}, Color{.2f, .2f, .2f, .45f});
+	int curRow = (curFrame >= rowStart) ? curFrame - rowStart : -1;
+	if(curRow >= 0 && curRow < tasTableRows)
+	{
+		int ry = rowsY0 + curRow * tasTableRowH;
+		addQuad(WRect{{x0, ry}, {tasTableFrameColW + 8 * tasTableCellW, tasTableRowH}}, Color{.2f, .45f, .9f, .35f});
+	}
+	int cellGap = std::max(1, tasTablePad / 3);
+	for(int i = 0; i < tasTableRows; i++)
+	{
+		int frame = rowStart + i;
+		if(frame < 0 || frame >= frameCount)
+			continue;
+		int y = rowsY0 + i * tasTableRowH;
+		uint8_t bits = app.tasInputButtons[i];
+		for(int c = 0; c < 8; c++)
+		{
+			WRect cell{{x0 + tasTableFrameColW + c * tasTableCellW + cellGap, y + cellGap},
+				{tasTableCellW - cellGap * 2, tasTableRowH - cellGap * 2}};
+			bool on = (bits & (1u << (7 - c))) != 0;
+			addQuad(cell, on ? Color{.3f, .65f, 1.f, .85f} : Color{1.f, 1.f, 1.f, .10f});
+		}
+	}
+	auto &basic = cmds.basicEffect();
+	basic.disableTexture(cmds);
+	cmds.set(BlendMode::ALPHA);
+	cmds.setColor(Color{1.f, 1.f, 1.f, 1.f});
+	cmds.drawQuads(tasTableQuads, 0, qi);
+	basic.enableAlphaTexture(cmds);
+	int headerCenterY = y0 + tasTableHeaderH / 2;
+	for(int h = 0; h < 9; h++)
+	{
+		auto &t = *tasTableHeaders[h];
+		int cx = (h == 0) ? x0 : x0 + tasTableFrameColW + (h - 1) * tasTableCellW;
+		int cw = (h == 0) ? tasTableFrameColW : tasTableCellW;
+		int tx = cx + (cw - t.width()) / 2;
+		t.draw(cmds, {tx, headerCenterY}, LC2DO, ColorName::WHITE);
+	}
+	for(int i = 0; i < tasTableRows; i++)
+	{
+		int frame = rowStart + i;
+		if(frame < 0 || frame >= frameCount)
+			continue;
+		auto &t = *tasTableRowTexts[i];
+		int tx = x0 + (tasTableFrameColW - t.width()) / 2;
+		int ty = rowsY0 + i * tasTableRowH + tasTableRowH / 2;
+		t.draw(cmds, {tx, ty}, LC2DO, frame == curFrame ? Color{.55f, .85f, 1.f, 1.f} : Color{1.f, 1.f, 1.f, 1.f});
+	}
 }
 
 void EmuView::drawTasOverlay(Gfx::RendererCommands &__restrict__ cmds)

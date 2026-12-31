@@ -16,6 +16,7 @@
 	along with EmuFramework.  If not, see <http://www.gnu.org/licenses/> */
 
 #include <emuframework/defs.hh>
+#include <array>
 #include <atomic>
 #include <functional>
 #include <emuframework/EmuSystem.hh>
@@ -136,6 +137,12 @@ public:
 	// TAS（NES 端维护）：暂停时显示 +1f 按钮、点击回调、持久变速
 	std::atomic<bool> tasAdvanceVisible{};
 	std::atomic<bool> tasMoviePlayingLabel{}; // 正在播放 FM2 录像（显示左下角标签）
+	std::atomic<bool> tasInputTableVisible{}; // 播放时显示左侧输入表（只读）
+	static constexpr int tasInputTableRows = 8;
+	std::array<uint8_t, tasInputTableRows> tasInputButtons{}; // bit7=A..bit0=R
+	int tasInputRowStart{};
+	int tasInputCurrentFrame{-1};
+	int tasInputFrameCount{};
 	std::function<void(int)> onTasAdvanceFrame;
 	double selectedRunSpeed{1.};
 	void showUI(bool updateTopView = true);

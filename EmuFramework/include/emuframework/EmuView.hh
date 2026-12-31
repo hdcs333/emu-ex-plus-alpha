@@ -17,6 +17,8 @@
 
 #include <emuframework/defs.hh>
 #include <emuframework/EmuTiming.hh>
+#include <array>
+#include <memory>
 #ifndef IG_USE_MODULE_IMAGINE
 #include <imagine/gui/View.hh>
 #include <imagine/time/Time.hh>
@@ -51,6 +53,7 @@ public:
 	void draw(Gfx::RendererCommands &__restrict__, ViewDrawParams p = {}) const final;
 	void drawStatsText(Gfx::RendererCommands& __restrict__);
 	void drawTasOverlay(Gfx::RendererCommands& __restrict__);
+	void drawTasInputTable(Gfx::RendererCommands& __restrict__);
 	bool hasLayer() const { return layer; }
 	void setLayoutInputView(EmuInputView *view) { inputView = view; }
 	void setShowFrameTimingStats(bool);
@@ -85,6 +88,14 @@ private:
 
 	StatsDisplay statsDisplay;
 	TasOverlayDisplay tasOverlayDisplay;
+	static constexpr int tasTableRows = 8;
+	std::array<std::unique_ptr<Gfx::Text>, 9> tasTableHeaders;
+	std::array<std::unique_ptr<Gfx::Text>, tasTableRows> tasTableRowTexts;
+	Gfx::IColQuads tasTableQuads;
+	WRect tasTableRect{};
+	std::array<int, tasTableRows> tasTableLastFrames{};
+	int tasTablePad{}, tasTableFrameColW{}, tasTableCellW{}, tasTableRowH{}, tasTableHeaderH{};
+	void updateTasInputTable();
 	bool showStats{};
 	bool showFrameTimingStats{};
 	bool showAudioStats{};
