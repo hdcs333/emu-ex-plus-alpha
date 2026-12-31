@@ -144,7 +144,7 @@ void EmuView::place()
 	int margin = std::max(4, int(v.xSize() * 0.015f));
 	int x = v.x + margin;
 	int y = v.y + std::max(margin, (v.ySize() - tableH) / 2);
-	tasTableRect = {{x, y}, {tableW, tableH}};
+	tasTableRect = {{x, y}, {x + tableW, y + tableH}};
 	placeStats();
 }
 
@@ -199,14 +199,14 @@ void EmuView::drawTasInputTable(Gfx::RendererCommands &__restrict__ cmds)
 	tasTablePanel.write(0, {.bounds = tasTableRect.as<int16_t>()});
 	cmds.setColor(Color{0.f, 0.f, 0.f, .55f});
 	cmds.drawQuad(tasTablePanel, 0);
-	WRect headerBg{{tasTableRect.x, tasTableRect.y}, {tasTableRect.xSize(), tasTablePad + tasTableHeaderH}};
+	WRect headerBg{{tasTableRect.x, tasTableRect.y}, {tasTableRect.x2, tasTableRect.y + tasTablePad + tasTableHeaderH}};
 	tasTableHeaderBg.write(0, {.bounds = headerBg.as<int16_t>()});
 	cmds.setColor(Color{.35f, .35f, .35f, .35f});
 	cmds.drawQuad(tasTableHeaderBg, 0);
 	if(curRow >= 0 && curRow < tasTableRows)
 	{
 		int ry = rowsY0 + curRow * tasTableRowH;
-		WRect hl{{x0, ry}, {tasTableFrameColW + 8 * tasTableCellW, tasTableRowH}};
+		WRect hl{{x0, ry}, {x0 + tasTableFrameColW + 8 * tasTableCellW, ry + tasTableRowH}};
 		tasTableHighlight.write(0, {.bounds = hl.as<int16_t>()});
 		cmds.setColor(Color{.25f, .5f, .95f, .40f});
 		cmds.drawQuad(tasTableHighlight, 0);
@@ -228,8 +228,9 @@ void EmuView::drawTasInputTable(Gfx::RendererCommands &__restrict__ cmds)
 				{
 					if(!(bits & (1u << (7 - c))))
 						continue;
-					WRect cell{{x0 + tasTableFrameColW + c * tasTableCellW + cellGap, y + cellGap},
-						{tasTableCellW - cellGap * 2, tasTableRowH - cellGap * 2}};
+					int cx = x0 + tasTableFrameColW + c * tasTableCellW + cellGap;
+					int cy = y + cellGap;
+					WRect cell{{cx, cy}, {cx + tasTableCellW - cellGap * 2, cy + tasTableRowH - cellGap * 2}};
 					if(idx < 256)
 						tasTableCellQuads.write(idx++, {.bounds = cell.as<int16_t>()});
 				}
@@ -259,8 +260,9 @@ void EmuView::drawTasInputTable(Gfx::RendererCommands &__restrict__ cmds)
 				{
 					if(bits & (1u << (7 - c)))
 						continue;
-					WRect cell{{x0 + tasTableFrameColW + c * tasTableCellW + cellGap, y + cellGap},
-						{tasTableCellW - cellGap * 2, tasTableRowH - cellGap * 2}};
+					int cx = x0 + tasTableFrameColW + c * tasTableCellW + cellGap;
+					int cy = y + cellGap;
+					WRect cell{{cx, cy}, {cx + tasTableCellW - cellGap * 2, cy + tasTableRowH - cellGap * 2}};
 					if(idx < 256)
 						tasTableCellQuads.write(idx++, {.bounds = cell.as<int16_t>()});
 				}
