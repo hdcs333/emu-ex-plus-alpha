@@ -362,6 +362,9 @@ void beforeLoadState()
 
 void afterLoadState()
 {
+	// 可读写播放中读档：若该存档不带 movie 信息，则把当前播放转为从此处继续录制
+	if(!FCEUI_GetMovieToggleReadOnly() && FCEUMOV_Mode(MOVIEMODE_PLAY))
+		FCEUI_MovieToggleRecording();
 	syncMovieUi();
 }
 
