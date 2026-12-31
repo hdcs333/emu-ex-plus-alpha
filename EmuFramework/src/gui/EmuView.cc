@@ -33,18 +33,25 @@ EmuView::EmuView(ViewAttachParams attach, EmuVideoLayer *layer, EmuSystem &sys):
 	sysPtr{&sys},
 	statsDisplay{Gfx::Text{attach.rendererTask, &defaultFace()}, Gfx::IQuads{attach.rendererTask, {.size = 1}}},
 	tasOverlayDisplay{Gfx::Text{attach.rendererTask, &defaultFace()}, Gfx::IQuads{attach.rendererTask, {.size = 1}}},
-	tasTableQuads{attach.rendererTask, {.size = 128}}
+	tasTablePanel{attach.rendererTask, {.size = 1}},
+	tasTableHeaderBg{attach.rendererTask, {.size = 1}},
+	tasTableHighlight{attach.rendererTask, {.size = 1}},
+	tasTableCellQuads{attach.rendererTask, {.size = 256}}
 {
 	tasOverlayDisplay.text.resetString("正在播放录像");
+	auto &app = EmuApp::get(sys.appContext());
+	int basePx = defaultFace().metrics().nominalHeight;
+	int smallPx = std::max(8, (basePx * 2) / 5);
+	tasTableFace = std::make_unique<Gfx::GlyphTextureSet>(renderer(), app.fontManager.makeSystem(), IG::Data::FontSettings{smallPx});
 	static constexpr std::array<const char*, 9> headerLabels{"Frame", "A", "B", "S", "T", "U", "D", "L", "R"};
 	for(int i = 0; i < 9; i++)
 	{
-		tasTableHeaders[i] = std::make_unique<Gfx::Text>(attach.rendererTask, &defaultFace());
+		tasTableHeaders[i] = std::make_unique<Gfx::Text>(attach.rendererTask, tasTableFace.get());
 		tasTableHeaders[i]->resetString(headerLabels[i]);
 	}
 	for(int i = 0; i < tasTableRows; i++)
 	{
-		tasTableRowTexts[i] = std::make_unique<Gfx::Text>(attach.rendererTask, &defaultFace());
+		tasTableRowTexts[i] = std::make_unique<Gfx::Text>(attach.rendererTask, tasTableFace.get());
 		tasTableLastFrames[i] = -9999;
 	}
 }
@@ -57,7 +64,6 @@ void EmuView::prepareDraw()
 		statsDisplay.text.face()->precacheAlphaNum(renderer());
 	}
 	tasOverlayDisplay.text.makeGlyphs();
-	updateTasInputTable();
 }
 
 void EmuView::draw(Gfx::RendererCommands&__restrict__ cmds, ViewDrawParams) const
@@ -114,6 +120,7 @@ void EmuView::place()
 	tasTableRowTexts[0]->makeGlyphs();
 	tasTableRowTexts[0]->compile();
 	int numW = tasTableRowTexts[0]->width();
+	tasTableRowTexts[0]->resetString();
 	for(int i = 0; i < tasTableRows; i++)
 		tasTableLastFrames[i] = -9999;
 	int sp = std::max(2, int(tasTableHeaders[1]->spaceWidth()));
@@ -173,47 +180,89 @@ void EmuView::drawTasInputTable(Gfx::RendererCommands &__restrict__ cmds)
 	if(tasTableRect.size().x <= 0 || tasTableRect.size().y <= 0)
 		return;
 	using namespace Gfx;
+	updateTasInputTable();
 	int x0 = tasTableRect.x + tasTablePad;
 	int y0 = tasTableRect.y + tasTablePad;
 	int rowsY0 = y0 + tasTableHeaderH;
 	int rowStart = app.tasInputRowStart;
 	int frameCount = app.tasInputFrameCount;
 	int curFrame = app.tasInputCurrentFrame;
-	int qi = 0;
-	auto addQuad = [&](WRect r, Color c)
-	{
-		if(qi < (int)tasTableQuads.size())
-			IColQuad({.bounds = r.as<int16_t>(), .color = c}).write(tasTableQuads, qi++);
-	};
-	addQuad(tasTableRect, Color{0.f, 0.f, 0.f, .55f});
-	addQuad(WRect{{tasTableRect.x, tasTableRect.y}, {tasTableRect.xSize(), tasTablePad + tasTableHeaderH}}, Color{.2f, .2f, .2f, .45f});
 	int curRow = (curFrame >= rowStart) ? curFrame - rowStart : -1;
-	if(curRow >= 0 && curRow < tasTableRows)
-	{
-		int ry = rowsY0 + curRow * tasTableRowH;
-		addQuad(WRect{{x0, ry}, {tasTableFrameColW + 8 * tasTableCellW, tasTableRowH}}, Color{.2f, .45f, .9f, .35f});
-	}
 	int cellGap = std::max(1, tasTablePad / 3);
-	for(int i = 0; i < tasTableRows; i++)
-	{
-		int frame = rowStart + i;
-		if(frame < 0 || frame >= frameCount)
-			continue;
-		int y = rowsY0 + i * tasTableRowH;
-		uint8_t bits = app.tasInputButtons[i];
-		for(int c = 0; c < 8; c++)
-		{
-			WRect cell{{x0 + tasTableFrameColW + c * tasTableCellW + cellGap, y + cellGap},
-				{tasTableCellW - cellGap * 2, tasTableRowH - cellGap * 2}};
-			bool on = (bits & (1u << (7 - c))) != 0;
-			addQuad(cell, on ? Color{.3f, .65f, 1.f, .85f} : Color{1.f, 1.f, 1.f, .10f});
-		}
-	}
 	auto &basic = cmds.basicEffect();
 	basic.disableTexture(cmds);
 	cmds.set(BlendMode::ALPHA);
-	cmds.setColor(Color{1.f, 1.f, 1.f, 1.f});
-	cmds.drawQuads(tasTableQuads, 0, qi);
+	tasTablePanel.write(0, {.bounds = tasTableRect.as<int16_t>()});
+	cmds.setColor(Color{0.f, 0.f, 0.f, .55f});
+	cmds.drawQuad(tasTablePanel, 0);
+	WRect headerBg{{tasTableRect.x, tasTableRect.y}, {tasTableRect.xSize(), tasTablePad + tasTableHeaderH}};
+	tasTableHeaderBg.write(0, {.bounds = headerBg.as<int16_t>()});
+	cmds.setColor(Color{.35f, .35f, .35f, .35f});
+	cmds.drawQuad(tasTableHeaderBg, 0);
+	if(curRow >= 0 && curRow < tasTableRows)
+	{
+		int ry = rowsY0 + curRow * tasTableRowH;
+		WRect hl{{x0, ry}, {tasTableFrameColW + 8 * tasTableCellW, tasTableRowH}};
+		tasTableHighlight.write(0, {.bounds = hl.as<int16_t>()});
+		cmds.setColor(Color{.25f, .5f, .95f, .40f});
+		cmds.drawQuad(tasTableHighlight, 0);
+	}
+	int idx = 0;
+	for(int pass = 0; pass < 2; pass++)
+	{
+		if(pass == 1)
+		{
+			int bgCount = idx;
+			for(int i = 0; i < tasTableRows; i++)
+			{
+				int frame = rowStart + i;
+				if(frame < 0 || frame >= frameCount)
+					continue;
+				int y = rowsY0 + i * tasTableRowH;
+				uint8_t bits = app.tasInputButtons[i];
+				for(int c = 0; c < 8; c++)
+				{
+					if(!(bits & (1u << (7 - c))))
+						continue;
+					WRect cell{{x0 + tasTableFrameColW + c * tasTableCellW + cellGap, y + cellGap},
+						{tasTableCellW - cellGap * 2, tasTableRowH - cellGap * 2}};
+					if(idx < 256)
+						tasTableCellQuads.write(idx++, {.bounds = cell.as<int16_t>()});
+				}
+			}
+			int onCount = idx - bgCount;
+			if(bgCount)
+			{
+				cmds.setColor(Color{1.f, 1.f, 1.f, .12f});
+				cmds.drawQuads(tasTableCellQuads, 0, bgCount);
+			}
+			if(onCount)
+			{
+				cmds.setColor(Color{.3f, .65f, 1.f, .90f});
+				cmds.drawQuads(tasTableCellQuads, bgCount, onCount);
+			}
+		}
+		else
+		{
+			for(int i = 0; i < tasTableRows; i++)
+			{
+				int frame = rowStart + i;
+				if(frame < 0 || frame >= frameCount)
+					continue;
+				int y = rowsY0 + i * tasTableRowH;
+				uint8_t bits = app.tasInputButtons[i];
+				for(int c = 0; c < 8; c++)
+				{
+					if(bits & (1u << (7 - c)))
+						continue;
+					WRect cell{{x0 + tasTableFrameColW + c * tasTableCellW + cellGap, y + cellGap},
+						{tasTableCellW - cellGap * 2, tasTableRowH - cellGap * 2}};
+					if(idx < 256)
+						tasTableCellQuads.write(idx++, {.bounds = cell.as<int16_t>()});
+				}
+			}
+		}
+	}
 	basic.enableAlphaTexture(cmds);
 	int headerCenterY = y0 + tasTableHeaderH / 2;
 	for(int h = 0; h < 9; h++)

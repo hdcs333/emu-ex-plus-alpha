@@ -88,10 +88,14 @@ private:
 
 	StatsDisplay statsDisplay;
 	TasOverlayDisplay tasOverlayDisplay;
-	static constexpr int tasTableRows = 8;
+	static constexpr int tasTableRows = 10;
+	std::unique_ptr<Gfx::GlyphTextureSet> tasTableFace;
 	std::array<std::unique_ptr<Gfx::Text>, 9> tasTableHeaders;
 	std::array<std::unique_ptr<Gfx::Text>, tasTableRows> tasTableRowTexts;
-	Gfx::IColQuads tasTableQuads;
+	Gfx::IQuads tasTablePanel;
+	Gfx::IQuads tasTableHeaderBg;
+	Gfx::IQuads tasTableHighlight;
+	Gfx::IQuads tasTableCellQuads;
 	WRect tasTableRect{};
 	std::array<int, tasTableRows> tasTableLastFrames{};
 	int tasTablePad{}, tasTableFrameColW{}, tasTableCellW{}, tasTableRowH{}, tasTableHeaderH{};
