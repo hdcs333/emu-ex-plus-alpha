@@ -116,6 +116,10 @@ void EmuView::place()
 		tasTableHeaders[i]->makeGlyphs();
 		tasTableHeaders[i]->compile();
 	}
+	// 预先缓存数字字形，之后每帧更新行号时不再创建字形
+	tasTableRowTexts[0]->resetString("0123456789");
+	tasTableRowTexts[0]->makeGlyphs();
+	tasTableRowTexts[0]->compile();
 	tasTableRowTexts[0]->resetString("000000");
 	tasTableRowTexts[0]->makeGlyphs();
 	tasTableRowTexts[0]->compile();
@@ -165,7 +169,6 @@ void EmuView::updateTasInputTable()
 		if(tasTableLastFrames[i] != frame)
 		{
 			tasTableRowTexts[i]->resetString(std::format("{}", frame));
-			tasTableRowTexts[i]->makeGlyphs();
 			tasTableRowTexts[i]->compile();
 			tasTableLastFrames[i] = frame;
 		}
@@ -180,7 +183,6 @@ void EmuView::drawTasInputTable(Gfx::RendererCommands &__restrict__ cmds)
 	if(tasTableRect.size().x <= 0 || tasTableRect.size().y <= 0)
 		return;
 	using namespace Gfx;
-	updateTasInputTable();
 	int x0 = tasTableRect.x + tasTablePad;
 	int y0 = tasTableRect.y + tasTablePad;
 	int rowsY0 = y0 + tasTableHeaderH;
@@ -345,6 +347,7 @@ void EmuView::setShowAudioStats(bool on)
 
 void EmuView::setFrameTimingStats(FrameTimingViewStats viewStats)
 {
+	updateTasInputTable(); // 每帧模拟结束后更新输入表（不在绘制回调里改文本缓冲）
 	if(!showFrameTimingStats)
 		return;
 	const Screen& emuScreen = *screen();
