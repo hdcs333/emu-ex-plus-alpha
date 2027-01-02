@@ -226,19 +226,19 @@ void EmuView::drawTasInputTable(Gfx::RendererCommands &__restrict__ cmds)
 				uint8_t bits = app.tasInputButtons[i];
 				for(int c = 0; c < 8; c++)
 				{
-					if(!(bits & (1u << (7 - c))))
+					if(!(bits & (1u << c)))
 						continue;
 					int cx = x0 + tasTableFrameColW + c * tasTableCellW + cellGap;
 					int cy = y + cellGap;
 					WRect cell{{cx, cy}, {cx + tasTableCellW - cellGap * 2, cy + tasTableRowH - cellGap * 2}};
 					if(idx < 256)
-						tasTableCellQuads.write(idx++, {.bounds = cell.as<int16_t>()});
+						Gfx::IQuad({.bounds = cell.as<int16_t>()}).write(tasTableCellQuads, idx++);
 				}
 			}
 			int onCount = idx - bgCount;
 			if(bgCount)
 			{
-				cmds.setColor(Color{1.f, 1.f, 1.f, .12f});
+				cmds.setColor(Color{1.f, 1.f, 1.f, .16f});
 				cmds.drawQuads(tasTableCellQuads, 0, bgCount);
 			}
 			if(onCount)
@@ -258,13 +258,13 @@ void EmuView::drawTasInputTable(Gfx::RendererCommands &__restrict__ cmds)
 				uint8_t bits = app.tasInputButtons[i];
 				for(int c = 0; c < 8; c++)
 				{
-					if(bits & (1u << (7 - c)))
+					if(bits & (1u << c))
 						continue;
 					int cx = x0 + tasTableFrameColW + c * tasTableCellW + cellGap;
 					int cy = y + cellGap;
 					WRect cell{{cx, cy}, {cx + tasTableCellW - cellGap * 2, cy + tasTableRowH - cellGap * 2}};
 					if(idx < 256)
-						tasTableCellQuads.write(idx++, {.bounds = cell.as<int16_t>()});
+						Gfx::IQuad({.bounds = cell.as<int16_t>()}).write(tasTableCellQuads, idx++);
 				}
 			}
 		}
