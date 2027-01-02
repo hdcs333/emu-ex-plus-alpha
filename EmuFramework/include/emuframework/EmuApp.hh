@@ -138,7 +138,7 @@ public:
 	std::atomic<bool> tasAdvanceVisible{};
 	std::atomic<bool> tasMoviePlayingLabel{}; // 正在播放 FM2 录像（显示左下角标签）
 	std::atomic<bool> tasInputTableVisible{}; // 播放时显示左侧输入表（只读）
-	static constexpr int tasInputTableRows = 10;
+	static constexpr int tasInputTableRows = 8;
 	std::array<uint8_t, tasInputTableRows> tasInputButtons{}; // bit7=A..bit0=R
 	int tasInputRowStart{};
 	int tasInputCurrentFrame{-1};

@@ -36,7 +36,10 @@ EmuView::EmuView(ViewAttachParams attach, EmuVideoLayer *layer, EmuSystem &sys):
 	tasTablePanel{attach.rendererTask, {.size = 1}},
 	tasTableHeaderBg{attach.rendererTask, {.size = 1}},
 	tasTableHighlight{attach.rendererTask, {.size = 1}},
-	tasTableCellQuads{attach.rendererTask, {.size = 256}}
+	tasCellBg0{attach.rendererTask, {.size = 32}},
+	tasCellBg1{attach.rendererTask, {.size = 32}},
+	tasCellOn0{attach.rendererTask, {.size = 32}},
+	tasCellOn1{attach.rendererTask, {.size = 32}}
 {
 	tasOverlayDisplay.text.resetString("正在播放录像");
 	auto &app = EmuApp::get(sys.appContext());
@@ -211,64 +214,48 @@ void EmuView::drawTasInputTable(Gfx::RendererCommands &__restrict__ cmds)
 		cmds.setColor(Color{.25f, .5f, .95f, .40f});
 		cmds.drawQuad(tasTableHighlight, 0);
 	}
-	int idx = 0;
-	for(int pass = 0; pass < 2; pass++)
+	int bgCount[2]{};
+	int onCount[2]{};
+	for(int i = 0; i < tasTableRows; i++)
 	{
-		if(pass == 1)
+		int frame = rowStart + i;
+		if(frame < 0 || frame >= frameCount)
+			continue;
+		int y = rowsY0 + i * tasTableRowH;
+		uint8_t bits = app.tasInputButtons[i];
+		int grp = i / 4; // 每批最多 4 行 * 8 列 = 32 个四边形
+		for(int c = 0; c < 8; c++)
 		{
-			int bgCount = idx;
-			for(int i = 0; i < tasTableRows; i++)
+			int cx = x0 + tasTableFrameColW + c * tasTableCellW + cellGap;
+			int cy = y + cellGap;
+			WRect cell{{cx, cy}, {cx + tasTableCellW - cellGap * 2, cy + tasTableRowH - cellGap * 2}};
+			bool on = (bits & (1u << c)) != 0;
+			if(on)
 			{
-				int frame = rowStart + i;
-				if(frame < 0 || frame >= frameCount)
-					continue;
-				int y = rowsY0 + i * tasTableRowH;
-				uint8_t bits = app.tasInputButtons[i];
-				for(int c = 0; c < 8; c++)
+				if(onCount[grp] < 32)
 				{
-					if(!(bits & (1u << c)))
-						continue;
-					int cx = x0 + tasTableFrameColW + c * tasTableCellW + cellGap;
-					int cy = y + cellGap;
-					WRect cell{{cx, cy}, {cx + tasTableCellW - cellGap * 2, cy + tasTableRowH - cellGap * 2}};
-					if(idx < 256)
-						Gfx::IQuad({.bounds = cell.as<int16_t>()}).write(tasTableCellQuads, idx++);
+					Gfx::IQuad({.bounds = cell.as<int16_t>()}).write(grp ? tasCellOn1 : tasCellOn0, onCount[grp]++);
 				}
 			}
-			int onCount = idx - bgCount;
-			if(bgCount)
+			else
 			{
-				cmds.setColor(Color{1.f, 1.f, 1.f, .16f});
-				cmds.drawQuads(tasTableCellQuads, 0, bgCount);
-			}
-			if(onCount)
-			{
-				cmds.setColor(Color{.3f, .65f, 1.f, .90f});
-				cmds.drawQuads(tasTableCellQuads, bgCount, onCount);
-			}
-		}
-		else
-		{
-			for(int i = 0; i < tasTableRows; i++)
-			{
-				int frame = rowStart + i;
-				if(frame < 0 || frame >= frameCount)
-					continue;
-				int y = rowsY0 + i * tasTableRowH;
-				uint8_t bits = app.tasInputButtons[i];
-				for(int c = 0; c < 8; c++)
+				if(bgCount[grp] < 32)
 				{
-					if(bits & (1u << c))
-						continue;
-					int cx = x0 + tasTableFrameColW + c * tasTableCellW + cellGap;
-					int cy = y + cellGap;
-					WRect cell{{cx, cy}, {cx + tasTableCellW - cellGap * 2, cy + tasTableRowH - cellGap * 2}};
-					if(idx < 256)
-						Gfx::IQuad({.bounds = cell.as<int16_t>()}).write(tasTableCellQuads, idx++);
+					Gfx::IQuad({.bounds = cell.as<int16_t>()}).write(grp ? tasCellBg1 : tasCellBg0, bgCount[grp]++);
 				}
 			}
 		}
 	}
+	cmds.setColor(Color{1.f, 1.f, 1.f, .16f});
+	if(bgCount[0])
+		cmds.drawQuads(tasCellBg0, 0, bgCount[0]);
+	if(bgCount[1])
+		cmds.drawQuads(tasCellBg1, 0, bgCount[1]);
+	cmds.setColor(Color{.3f, .65f, 1.f, .90f});
+	if(onCount[0])
+		cmds.drawQuads(tasCellOn0, 0, onCount[0]);
+	if(onCount[1])
+		cmds.drawQuads(tasCellOn1, 0, onCount[1]);
 	basic.enableAlphaTexture(cmds);
 	int headerCenterY = y0 + tasTableHeaderH / 2;
 	for(int h = 0; h < 9; h++)
